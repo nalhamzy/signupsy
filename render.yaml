@@ -1,0 +1,29 @@
+# Render blueprint (reference; ops/growth/signupsy/launch.ps1 creates the same service via the API).
+services:
+  - type: web
+    name: signupsy
+    runtime: node
+    plan: starter            # $7/month. Free plans have no disk, and the SQLite file must survive deploys.
+    region: oregon           # users are in the US
+    branch: main
+    buildCommand: npm test
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1              # ~$0.25/month; Render snapshots disks daily
+    envVars:
+      - key: NODE_VERSION
+        value: 22.17.0
+      - key: DATA_DIR
+        value: /var/data
+      - key: BASE_URL
+        value: https://signupsy.onrender.com   # change to https://signupsy.com once the domain is attached
+      - key: STATS_KEY
+        generateValue: true
+      - key: INDEXNOW_KEY
+        generateValue: true
+      - key: GSC_TOKEN
+        sync: false

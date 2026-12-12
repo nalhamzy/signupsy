@@ -1,0 +1,320 @@
+// Signupsy client. No framework, no build step.
+(() => {
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const page = document.body.dataset.page;
+  const dataEl = $('#data');
+  const DATA = dataEl ? JSON.parse(dataEl.textContent) : {};
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // ---------- local storage ----------
+  const store = {
+    get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
+  };
+  const mine = () => store.get('hu_mine', []);
+  const saveMine = (entry) => {
+    const list = mine().filter((m) => m.id !== entry.id);
+    list.unshift(entry);
+    store.set('hu_mine', list.slice(0, 50));
+  };
+  const myClaims = () => store.get('hu_claims', {}); // { claimId: { sheet, key } }
+
+  if (mine().length) $$('.nav-mine').forEach((a) => (a.hidden = false));
+
+  async function api(method, url, body, headers = {}) {
+    const res = await fetch(url, {
+      method,
+      headers: { 'content-type': 'application/json', ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || 'Something went wrong. Please try again.');
+    return j;
+  }
+
+  function toast(msg) {
+    let t = $('.toast');
+    if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
+    t.textContent = msg;
+    t.classList.add('on');
+    clearTimeout(t._h);
+    t._h = setTimeout(() => t.classList.remove('on'), 2200);
+  }
+
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); toast('Link copied'); }
+    catch { prompt('Copy this link:', text); }
+  }
+
+  $$('[data-copy]').forEach((b) => b.addEventListener('click', (e) => {
+    e.preventDefault();
+    copy($(b.dataset.copy).value);
+  }));
+
+  // ---------- share bar ----------
+  function shareBar(el, sheet) {
+    const url = `${location.origin}/s/${sheet.id}`;
+    const text = `Sign up for ${sheet.title}: ${url}`;
+    const enc = encodeURIComponent;
+    el.innerHTML = `
+      ${navigator.share ? '<button class="btn btn-small" data-act="native">Share</button>' : ''}
+      <button class="btn btn-small ${navigator.share ? 'btn-ghost' : ''}" data-act="copy">Copy link</button>
+      <a class="btn btn-small btn-ghost" href="sms:?&body=${enc(text)}">Text</a>
+      <a class="btn btn-small btn-ghost" href="https://wa.me/?text=${enc(text)}" target="_blank" rel="noopener">WhatsApp</a>
+      <a class="btn btn-small btn-ghost" href="mailto:?subject=${enc('Sign up: ' + sheet.title)}&body=${enc(text)}">Email</a>`;
+    el.addEventListener('click', async (e) => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'copy') copy(url);
+      if (act === 'native') { try { await navigator.share({ title: sheet.title, text: `Sign up for ${sheet.title}`, url }); } catch { /* cancelled */ } }
+    });
+  }
+
+  // ---------- editor (new + admin) ----------
+  function editor(form, initial, { onSubmit, submitLabel }) {
+    const st = {
+      title: initial.title || '', date: initial.date || '', time: initial.time || '', location: initial.location || '',
+      organizer: initial.organizer || store.get('hu_name', ''), description: initial.description || '',
+      closed: !!initial.closed,
+      slots: (initial.slots || []).map((s) => ({ id: s.id ?? null, label: s.label || '', detail: s.detail || '', capacity: s.capacity || 1, taken: s.claims ? s.claims.length : 0 })),
+    };
+    const isAdmin = page === 'admin';
+    function row(s, i) {
+      return `<li class="erow" data-i="${i}">
+        <input class="e-label" aria-label="Slot ${i + 1}" placeholder="e.g. Dessert, or 9am – 10am" maxlength="80" value="${esc(s.label)}">
+        <input class="e-detail" aria-label="Detail for slot ${i + 1}" placeholder="Detail (optional)" maxlength="80" value="${esc(s.detail)}">
+        <label class="e-cap" title="How many people can take this">Spots<input type="number" min="${Math.max(1, s.taken)}" max="99" value="${s.capacity}" inputmode="numeric"></label>
+        <span class="e-tools">
+          <button type="button" class="icon" data-up aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button type="button" class="icon" data-down aria-label="Move down" ${i === st.slots.length - 1 ? 'disabled' : ''}>↓</button>
+          <button type="button" class="icon" data-del aria-label="Delete slot">✕</button>
+        </span>
+        ${s.taken ? `<span class="e-taken small muted">${s.taken} signed up</span>` : ''}
+      </li>`;
+    }
+    function render() {
+      form.innerHTML = `
+        <div class="card fields">
+          <label>Title<input name="title" required maxlength="100" value="${esc(st.title)}" placeholder="e.g. Holiday Potluck"></label>
+          <div class="two">
+            <label>Date <span class="muted">(optional)</span><input name="date" type="date" value="${esc(st.date)}"></label>
+            <label>Time <span class="muted">(optional)</span><input name="time" maxlength="40" value="${esc(st.time)}" placeholder="6pm – 9pm"></label>
+          </div>
+          <label>Where <span class="muted">(optional)</span><input name="location" maxlength="100" value="${esc(st.location)}" placeholder="Address or place"></label>
+          <label>Details for your group <span class="muted">(optional)</span><textarea name="description" rows="3" maxlength="1000" placeholder="Allergies, drop-off time, parking…">${esc(st.description)}</textarea></label>
+          <label>Your name <span class="muted">(shown as organizer, optional)</span><input name="organizer" maxlength="60" value="${esc(st.organizer)}"></label>
+        </div>
+        <h2 class="h-slots">Slots <span class="muted small">${st.slots.length} of 60</span></h2>
+        <ol class="erows">${st.slots.map(row).join('')}</ol>
+        <p class="row"><button type="button" class="btn btn-ghost btn-small" data-add>+ Add a slot</button></p>
+        ${isAdmin ? `<label class="check"><input type="checkbox" name="closed" ${st.closed ? 'checked' : ''}> Close sign-ups (people can still see the sheet)</label>` : ''}
+        <input name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <p class="err" role="alert"></p>
+        <div class="sticky-submit"><button class="btn btn-big" type="submit">${submitLabel}</button></div>`;
+    }
+    function pull() {
+      const f = form.elements;
+      Object.assign(st, { title: f.title.value, date: f.date.value, time: f.time.value, location: f.location.value, description: f.description.value, organizer: f.organizer.value, closed: f.closed ? f.closed.checked : st.closed });
+      $$('.erow', form).forEach((r, i) => {
+        st.slots[i].label = $('.e-label', r).value;
+        st.slots[i].detail = $('.e-detail', r).value;
+        st.slots[i].capacity = Math.max(1, Math.min(99, parseInt($('.e-cap input', r).value, 10) || 1));
+      });
+    }
+    form.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b || b.type === 'submit') return;
+      pull();
+      const i = Number(b.closest('.erow')?.dataset.i);
+      if (b.hasAttribute('data-add')) { if (st.slots.length < 60) st.slots.push({ id: null, label: '', detail: '', capacity: 1, taken: 0 }); }
+      else if (b.hasAttribute('data-del')) {
+        if (st.slots[i].taken && !confirm(`${st.slots[i].taken} people signed up for this. Delete it and their sign-ups?`)) return;
+        st.slots.splice(i, 1);
+      }
+      else if (b.hasAttribute('data-up') && i > 0) [st.slots[i - 1], st.slots[i]] = [st.slots[i], st.slots[i - 1]];
+      else if (b.hasAttribute('data-down') && i < st.slots.length - 1) [st.slots[i + 1], st.slots[i]] = [st.slots[i], st.slots[i + 1]];
+      render();
+      if (b.hasAttribute('data-add')) $$('.e-label', form).at(-1)?.focus();
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      pull();
+      const err = $('.err', form);
+      err.textContent = '';
+      const slots = st.slots.filter((s) => s.label.trim());
+      if (!st.title.trim()) { err.textContent = 'Give your sheet a title.'; return; }
+      if (!slots.length) { err.textContent = 'Add at least one slot.'; return; }
+      const btn = $('[type=submit]', form);
+      btn.disabled = true;
+      try {
+        if (st.organizer) store.set('hu_name', st.organizer);
+        await onSubmit({ ...st, slots: slots.map(({ id, label, detail, capacity }) => ({ id, label, detail, capacity })), website: form.elements.website.value });
+      } catch (x) { err.textContent = x.message; }
+      btn.disabled = false;
+    });
+    render();
+  }
+
+  // ---------- pages ----------
+  if (page === 'home') {
+    const from = new URLSearchParams(location.search).get('from');
+    if (from) store.set('hu_from', from);
+    const list = mine();
+    if (list.length) {
+      $('#mine').hidden = false;
+      $('.mine-list').innerHTML = list.map((m) => `<li><a href="/e/${esc(m.id)}?k=${esc(m.key)}">${esc(m.title)}</a> <span class="muted small">${new Date(m.at).toLocaleDateString()}</span> <a class="small" href="/s/${esc(m.id)}">public page</a></li>`).join('');
+    }
+  }
+
+  if (page === 'new') {
+    const d = DATA.draft;
+    editor($('#editor'), d, {
+      submitLabel: 'Publish and get my link',
+      async onSubmit(payload) {
+        const out = await api('POST', '/api/sheets', { ...payload, kind: d.kind, template: d.template || '', from: store.get('hu_from', '') });
+        saveMine({ id: out.id, key: out.adminKey, title: payload.title, at: Date.now() });
+        location.href = `/e/${out.id}?k=${encodeURIComponent(out.adminKey)}&new=1`;
+      },
+    });
+  }
+
+  if (page === 'admin') {
+    let sheet = DATA.sheet;
+    const key = DATA.key;
+    saveMine({ id: sheet.id, key, title: sheet.title, at: Date.now() });
+    $$('[data-share]').forEach((el) => shareBar(el, sheet));
+    if (new URLSearchParams(location.search).get('new')) {
+      toast('Your sheet is live. Share the link!');
+      history.replaceState(null, '', `/e/${sheet.id}?k=${encodeURIComponent(key)}`);
+    }
+    const roster = $('#roster');
+    function renderRoster() {
+      $('[data-totals]').textContent = `${sheet.totals.filled} of ${sheet.totals.slots} spots`;
+      const rows = sheet.slots.flatMap((s) => s.claims.map((c) => ({ s, c })));
+      roster.innerHTML = rows.length ? `<table><thead><tr><th>Slot</th><th>Name</th><th>Note</th><th>Contact</th><th></th></tr></thead><tbody>${
+        rows.map(({ s, c }) => `<tr><td>${esc(s.label)}</td><td>${esc(c.name)}</td><td>${esc(c.note)}</td><td>${esc(c.contact)}</td><td><button class="icon" data-rm="${c.id}" aria-label="Remove ${esc(c.name)}">✕</button></td></tr>`).join('')
+      }</tbody></table>` : '<p class="muted">Nobody yet. Share the link above.</p>';
+    }
+    roster.addEventListener('click', async (e) => {
+      const id = e.target.closest('[data-rm]')?.dataset.rm;
+      if (!id || !confirm('Remove this sign-up?')) return;
+      try {
+        const out = await api('DELETE', `/api/sheets/${sheet.id}/claims/${id}?k=${encodeURIComponent(key)}`);
+        sheet = out.sheet; renderRoster(); toast('Removed');
+      } catch (x) { toast(x.message); }
+    });
+    renderRoster();
+    editor($('#editor'), sheet, {
+      submitLabel: 'Save changes',
+      async onSubmit(payload) {
+        sheet = await api('PUT', `/api/sheets/${sheet.id}?k=${encodeURIComponent(key)}`, payload);
+        saveMine({ id: sheet.id, key, title: sheet.title, at: Date.now() });
+        renderRoster();
+        toast('Saved');
+      },
+    });
+  }
+
+  if (page === 'sheet') {
+    let sheet = DATA.sheet;
+    $$('[data-share]').forEach((el) => shareBar(el, sheet));
+    const dlg = $('#claim-dlg');
+    const form = $('#claim-form');
+    let current = null;
+
+    function ics(slot) {
+      if (!sheet.date) return '';
+      const d = sheet.date.replace(/-/g, '');
+      const next = new Date(sheet.date + 'T00:00:00Z'); next.setUTCDate(next.getUTCDate() + 1);
+      const d2 = next.toISOString().slice(0, 10).replace(/-/g, '');
+      const t = (s) => String(s).replace(/[\\,;]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
+      const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Signupsy//EN', 'BEGIN:VEVENT', `UID:${sheet.id}-${slot.id}@signupsy`,
+        `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${d2}`,
+        `SUMMARY:${t(sheet.title + ': ' + slot.label)}`, `LOCATION:${t(sheet.location || '')}`, `DESCRIPTION:${t((sheet.time ? sheet.time + '\n' : '') + location.href)}`,
+        'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+      return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(body);
+    }
+
+    function render() {
+      const mineC = myClaims();
+      $('#slots').innerHTML = sheet.slots.map((s) => {
+        const full = s.claims.length >= s.capacity;
+        return `<li class="slot${full ? ' full' : ''}" data-slot="${s.id}">
+          <div class="slot-main">
+            <div class="slot-label">${esc(s.label)}${s.detail ? ` <span class="muted">· ${esc(s.detail)}</span>` : ''}</div>
+            <ul class="who">${s.claims.map((c) => `<li data-claim="${c.id}"><span class="nm">${esc(c.name)}</span>${c.note ? ` <span class="muted">· ${esc(c.note)}</span>` : ''}${mineC[c.id] ? ` <span class="you">you</span> <button class="linkbtn" data-unclaim="${c.id}">remove</button>` : ''}</li>`).join('')}</ul>
+          </div>
+          <div class="slot-side">
+            <span class="count">${s.claims.length}/${s.capacity}</span>
+            ${full ? '<span class="tag">Full</span>' : sheet.closed ? '' : `<button class="btn btn-small" data-claim-slot="${s.id}">Sign up</button>`}
+          </div>
+        </li>`;
+      }).join('');
+      const pct = sheet.totals.slots ? Math.round((100 * sheet.totals.filled) / sheet.totals.slots) : 0;
+      $('.progress span').style.width = pct + '%';
+      $('.progress-label').textContent = `${sheet.totals.filled} of ${sheet.totals.slots} spots filled`;
+    }
+
+    $('#slots').addEventListener('click', async (e) => {
+      const sid = e.target.closest('[data-claim-slot]')?.dataset.claimSlot;
+      const uid = e.target.closest('[data-unclaim]')?.dataset.unclaim;
+      if (sid) {
+        current = sheet.slots.find((s) => String(s.id) === sid);
+        $('#claim-title').textContent = `Sign up: ${current.label}`;
+        form.elements.name.value = store.get('hu_name', '');
+        form.elements.contact.value = store.get('hu_contact', '');
+        form.elements.note.value = '';
+        $('.err', form).textContent = '';
+        dlg.showModal();
+        (form.elements.name.value ? form.elements.note : form.elements.name).focus();
+      }
+      if (uid) {
+        if (!confirm('Remove your sign-up?')) return;
+        const c = myClaims()[uid];
+        try {
+          const out = await api('DELETE', `/api/sheets/${sheet.id}/claims/${uid}`, null, { 'x-edit-key': c.key });
+          const all = myClaims(); delete all[uid]; store.set('hu_claims', all);
+          sheet = out.sheet; render(); toast('Removed');
+        } catch (x) { toast(x.message); }
+      }
+    });
+
+    $('[data-close]', form).addEventListener('click', () => dlg.close());
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = form.elements;
+      const btn = $('[type=submit]', form);
+      btn.disabled = true;
+      try {
+        const out = await api('POST', `/api/sheets/${sheet.id}/claims`, { slotId: current.id, name: f.name.value, contact: f.contact.value, note: f.note.value, website: f.website.value });
+        store.set('hu_name', f.name.value.trim());
+        if (f.contact.value.trim()) store.set('hu_contact', f.contact.value.trim());
+        const all = myClaims(); all[out.claimId] = { sheet: sheet.id, key: out.editKey }; store.set('hu_claims', all);
+        sheet = out.sheet;
+        render();
+        dlg.close();
+        const cal = ics(current);
+        const done = document.createElement('div');
+        done.className = 'card done';
+        done.innerHTML = `<strong>You're down for ${esc(current.label)}.</strong>
+          <p class="small">Changed your mind? Tap "remove" next to your name, on this phone.</p>
+          <p class="row">${cal ? `<a class="btn btn-small btn-ghost" download="${esc(sheet.title)}.ics" href="${cal}">Add to calendar</a>` : ''}
+          <a class="btn btn-small" href="/?from=${esc(sheet.id)}">Make a sheet for your own event</a></p>`;
+        $('.done')?.remove();
+        $('.sheet-head').after(done);
+        done.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch (x) {
+        $('.err', form).textContent = x.message;
+        try { sheet = await api('GET', `/api/sheets/${sheet.id}`); render(); } catch { /* offline */ }
+      }
+      btn.disabled = false;
+    });
+
+    render();
+    // Keep the list fresh while the page is open.
+    setInterval(async () => {
+      if (document.hidden || dlg.open) return;
+      try { sheet = await api('GET', `/api/sheets/${sheet.id}`); render(); } catch { /* ignore */ }
+    }, 20000);
+  }
+})();

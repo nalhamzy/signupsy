@@ -1,0 +1,234 @@
+import { TEMPLATES } from './templates.mjs';
+import { prettyDate } from './parse.mjs';
+
+export const BRAND = 'Signupsy';
+export const h = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, '');
+
+const LOGO = `<a class="logo" href="/" aria-label="${BRAND} home"><span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="9" fill="var(--accent)"/><path d="M10 22V12.5a1.6 1.6 0 0 1 3.2 0V17m0-7.5a1.6 1.6 0 0 1 3.2 0V17m0-6a1.6 1.6 0 0 1 3.2 0V17m0-3.5a1.6 1.6 0 0 1 3.2 0V20c0 3.3-2.7 6-6 6h-1c-2.4 0-4.3-1.1-5.6-3l-2.4-3.6a1.5 1.5 0 0 1 2.4-1.8L10 19" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>${BRAND}</span></a>`;
+
+export function layout({ title, desc = '', canonical = '', body, page, noindex = false, data = null, base = '', ogImage = '/og.png' }) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${h(title)}</title>
+${desc ? `<meta name="description" content="${h(desc)}">` : ''}
+${noindex ? '<meta name="robots" content="noindex">' : ''}
+${canonical ? `<link rel="canonical" href="${h(base + canonical)}">` : ''}
+<meta property="og:site_name" content="${BRAND}">
+<meta property="og:title" content="${h(title)}">
+${desc ? `<meta property="og:description" content="${h(desc)}">` : ''}
+<meta property="og:type" content="website">
+${base ? `<meta property="og:image" content="${h(base + ogImage)}">` : ''}
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#fbfaf7">
+${process.env.GSC_TOKEN && page === 'home' ? `<meta name="google-site-verification" content="${h(process.env.GSC_TOKEN)}">` : ''}
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css?v=1">
+</head>
+<body data-page="${h(page)}">
+<header class="top"><div class="wrap top-in">${LOGO}<nav><a href="/#mine" class="nav-mine" hidden>My sheets</a><a href="/new" class="btn btn-small">New sheet</a></nav></div></header>
+<main>${body}</main>
+<footer class="foot"><div class="wrap">
+<p><strong>${BRAND}</strong>: free sign-up sheets. No ads on your sheet, no accounts for anyone.</p>
+<p class="foot-links">${TEMPLATES.map((t) => `<a href="/${t.slug}">${h(t.name)}</a>`).join('')}<a href="/privacy">Privacy</a></p>
+</div></footer>
+${data ? `<script id="data" type="application/json">${json(data)}</script>` : ''}
+<script src="/app.js?v=1" defer></script>
+</body>
+</html>`;
+}
+
+const EXAMPLES = [
+  'Holiday potluck at my place Dec 20 for 16 people',
+  'Bake sale volunteers Saturday 9am to 1pm, 2 per shift',
+  'Meal train for the Garcias, dinners for 2 weeks',
+  'Soccer snacks every Saturday for 10 weeks',
+  'Parent teacher conferences 3 to 6pm, 15 minute slots',
+];
+
+function magicForm(value = '', autofocus = true) {
+  return `<form class="magic" action="/new" method="get">
+  <label for="q" class="sr">Describe what you are organizing</label>
+  <textarea id="q" name="q" rows="2" maxlength="500" placeholder="e.g. Holiday potluck at my place Dec 20 for 16 people" ${autofocus ? 'autofocus' : ''}>${h(value)}</textarea>
+  <button class="btn btn-big" type="submit">Make my sheet</button>
+</form>`;
+}
+
+export function homePage({ base }) {
+  const body = `
+<section class="hero"><div class="wrap narrow">
+  <h1>Type one line.<br>Get a sign-up sheet.</h1>
+  <p class="lede">Potlucks, volunteer shifts, snack schedules, meal trains. Share one link and people sign up from their phone. <strong>No ads. No accounts. Free.</strong></p>
+  ${magicForm('', true)}
+  <div class="chips" aria-label="Examples">${EXAMPLES.map((e) => `<a class="chip" href="/new?q=${encodeURIComponent(e)}">${h(e)}</a>`).join('')}</div>
+</div></section>
+
+<section class="wrap narrow" id="mine" hidden>
+  <h2>My sheets</h2>
+  <p class="muted small">Saved in this browser only.</p>
+  <ul class="mine-list"></ul>
+</section>
+
+<section class="wrap how">
+  <div class="step"><span class="n">1</span><h3>Say what you need</h3><p>"Snacks every Saturday for 10 weeks" becomes 10 dated slots. "9am to 1pm, 3 per shift" becomes four shifts with 3 spots each.</p></div>
+  <div class="step"><span class="n">2</span><h3>Share one link</h3><p>Drop it in the group chat, a text or an email. It looks right on any phone.</p></div>
+  <div class="step"><span class="n">3</span><h3>People sign up</h3><p>Tap a slot, type a name, done. Full slots close themselves, so nobody doubles up.</p></div>
+</section>
+
+<section class="wrap">
+  <h2 class="center">Start from a ready sheet</h2>
+  <div class="grid">${TEMPLATES.map((t) => `<a class="card tcard" href="/${t.slug}"><strong>${h(t.name)}</strong><span>${h(t.example)}</span></a>`).join('')}</div>
+</section>
+
+<section class="wrap narrow why">
+  <h2>Why people switch</h2>
+  <ul class="ticks">
+    <li><strong>No ads</strong> between your guests and the sign-up button.</li>
+    <li><strong>No accounts</strong>, not for you and not for the people signing up. Your private edit link is your key.</li>
+    <li><strong>Private contact details.</strong> Phone numbers and emails are shown only to the organizer.</li>
+    <li><strong>Download everything</strong> as a spreadsheet, free.</li>
+  </ul>
+</section>`;
+  return layout({
+    title: `${BRAND}: Free Sign-Up Sheets From One Line, No Ads`,
+    desc: 'Make a sign-up sheet for a potluck, volunteers, snacks or a meal train by typing one line. Share a link, people sign up from their phone. No ads, no accounts.',
+    canonical: '/', body, page: 'home', base,
+  });
+}
+
+export function newPage({ draft, q, from, base }) {
+  const body = `
+<section class="wrap narrow">
+  <h1 class="h-page">Check your sheet</h1>
+  <p class="muted">We made this from your line. Change anything, then publish.</p>
+  <details class="redo"${q ? '' : ' open'}><summary>Start again from a different line</summary>${magicForm(q, !q)}</details>
+  <form id="editor" class="editor" autocomplete="off"></form>
+</section>`;
+  return layout({ title: `New sign-up sheet · ${BRAND}`, body, page: 'new', noindex: true, data: { draft, from }, base });
+}
+
+export function sheetPage({ sheet, base }) {
+  const left = sheet.totals.slots - sheet.totals.filled;
+  const when = [prettyDate(sheet.date), sheet.time].filter(Boolean).join(' · ');
+  const desc = `${when ? when + ' · ' : ''}${left > 0 ? `${left} spot${left === 1 ? '' : 's'} left. Tap to sign up.` : 'All spots are taken.'}`;
+  const body = `
+<section class="wrap narrow sheet">
+  <div class="sheet-head">
+    <h1>${h(sheet.title)}</h1>
+    <p class="meta">${[when, sheet.location].filter(Boolean).map(h).join(' · ')}</p>
+    ${sheet.organizer ? `<p class="muted small">Organized by ${h(sheet.organizer)}</p>` : ''}
+    ${sheet.description ? `<p class="desc">${h(sheet.description)}</p>` : ''}
+    ${sheet.closed ? '<p class="banner">The organizer has closed sign-ups.</p>' : ''}
+    <div class="progress" role="img" aria-label="${sheet.totals.filled} of ${sheet.totals.slots} spots filled"><span style="width:${sheet.totals.slots ? Math.round((100 * sheet.totals.filled) / sheet.totals.slots) : 0}%"></span></div>
+    <p class="small muted progress-label">${sheet.totals.filled} of ${sheet.totals.slots} spots filled</p>
+    <div class="share" data-share></div>
+  </div>
+  <ol class="slots" id="slots">${sheet.slots.map((s) => slotItem(s, sheet.closed)).join('')}</ol>
+  <aside class="loop card">
+    <strong>Organizing something yourself?</strong>
+    <p>Make a sheet like this in 20 seconds. Free, no ads, no account.</p>
+    <a class="btn" href="/?from=${h(sheet.id)}">Make my own sheet</a>
+  </aside>
+</section>
+<dialog id="claim-dlg" class="dlg">
+  <form method="dialog" id="claim-form">
+    <h2 id="claim-title">Sign up</h2>
+    <label>Your name<input name="name" required maxlength="60" autocomplete="name"></label>
+    <label>What are you bringing? <span class="muted">(optional, everyone sees this)</span><input name="note" maxlength="140"></label>
+    <label>Phone or email <span class="muted">(optional, only the organizer sees this)</span><input name="contact" maxlength="120" autocomplete="email"></label>
+    <input name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <p class="err" role="alert"></p>
+    <div class="row"><button class="btn" value="ok" type="submit">Sign me up</button><button class="btn btn-ghost" value="cancel" formnovalidate type="button" data-close>Cancel</button></div>
+  </form>
+</dialog>`;
+  return layout({ title: `${sheet.title} · Sign up`, desc, canonical: `/s/${sheet.id}`, body, page: 'sheet', noindex: true, data: { sheet }, base });
+}
+
+export function slotItem(s, closed) {
+  const full = s.claims.length >= s.capacity;
+  return `<li class="slot${full ? ' full' : ''}" data-slot="${s.id}">
+  <div class="slot-main">
+    <div class="slot-label">${h(s.label)}${s.detail ? ` <span class="muted">· ${h(s.detail)}</span>` : ''}</div>
+    <ul class="who">${s.claims.map((c) => `<li data-claim="${c.id}"><span class="nm">${h(c.name)}</span>${c.note ? ` <span class="muted">· ${h(c.note)}</span>` : ''}</li>`).join('')}</ul>
+  </div>
+  <div class="slot-side">
+    <span class="count">${s.claims.length}/${s.capacity}</span>
+    ${full ? '<span class="tag">Full</span>' : closed ? '' : `<button class="btn btn-small" data-claim-slot="${s.id}">Sign up</button>`}
+  </div>
+</li>`;
+}
+
+export function adminPage({ sheet, key, base }) {
+  const body = `
+<section class="wrap narrow">
+  <div class="banner banner-key">
+    <strong>This is your private edit page.</strong> Bookmark it. Anyone with this link can change the sheet. This browser also keeps it under "My sheets".
+  </div>
+  <h1 class="h-page">${h(sheet.title)}</h1>
+  <div class="links card">
+    <label>Link to share with your group<div class="copyrow"><input readonly value="${h(base)}/s/${h(sheet.id)}" data-public-link><button class="btn btn-small" data-copy="[data-public-link]">Copy</button></div></label>
+    <div class="share" data-share></div>
+    <label>Your private edit link<div class="copyrow"><input readonly value="${h(base)}/e/${h(sheet.id)}?k=${h(key)}" data-admin-link><button class="btn btn-small btn-ghost" data-copy="[data-admin-link]">Copy</button></div></label>
+    <p class="row"><a class="btn btn-ghost btn-small" href="/s/${h(sheet.id)}">Open the sheet</a> <a class="btn btn-ghost btn-small" href="/api/sheets/${h(sheet.id)}/export.csv?k=${h(key)}">Download spreadsheet (CSV)</a></p>
+  </div>
+  <h2>Who signed up <span class="muted small" data-totals></span></h2>
+  <div id="roster" class="roster"></div>
+  <h2>Edit the sheet</h2>
+  <form id="editor" class="editor" autocomplete="off"></form>
+</section>`;
+  return layout({ title: `Edit · ${sheet.title}`, body, page: 'admin', noindex: true, data: { sheet, key }, base });
+}
+
+export function templatePage({ t, draft, base }) {
+  const ld = {
+    '@context': 'https://schema.org', '@type': 'FAQPage',
+    mainEntity: t.faq.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
+  };
+  const preview = draft.slots.slice(0, 12);
+  const body = `
+<section class="hero hero-sm"><div class="wrap narrow">
+  <p class="eyebrow">${h(t.name)} template</p>
+  <h1>${h(t.h1)}</h1>
+  ${t.intro.map((p) => `<p class="lede">${h(p)}</p>`).join('')}
+  ${magicForm(t.example, false)}
+</div></section>
+<section class="wrap narrow">
+  <h2>What you get from "${h(t.example)}"</h2>
+  <div class="card preview">
+    <strong>${h(draft.title)}</strong>
+    ${draft.date ? `<p class="muted small">${h(prettyDate(draft.date))}${draft.time ? ' · ' + h(draft.time) : ''}</p>` : ''}
+    <ol class="slots slots-preview">${preview.map((s) => `<li class="slot"><div class="slot-main"><div class="slot-label">${h(s.label)}${s.detail ? ` <span class="muted">· ${h(s.detail)}</span>` : ''}</div></div><div class="slot-side"><span class="count">0/${s.capacity}</span></div></li>`).join('')}</ol>
+    ${draft.slots.length > preview.length ? `<p class="muted small">+ ${draft.slots.length - preview.length} more</p>` : ''}
+    <a class="btn" href="/new?q=${encodeURIComponent(t.example)}&t=${h(t.slug)}">Use this sheet</a>
+  </div>
+  <h2>Tips</h2>
+  <ul class="ticks">${t.tips.map((x) => `<li>${h(x)}</li>`).join('')}</ul>
+  <h2>Questions</h2>
+  ${t.faq.map(([q, a]) => `<details class="faq"><summary>${h(q)}</summary><p>${h(a)}</p></details>`).join('')}
+</section>
+<script type="application/ld+json">${json(ld)}</script>`;
+  return layout({ title: t.title, desc: t.desc, canonical: `/${t.slug}`, body, page: 'template', base });
+}
+
+export function privacyPage({ base }) {
+  const body = `<section class="wrap narrow prose">
+<h1 class="h-page">Privacy</h1>
+<p>${BRAND} stores what you type into a sheet: its title, details and slots, and for each sign-up the name, note and optional contact you give. Nothing else is asked for.</p>
+<ul>
+<li>Names and notes are shown to anyone who has the sheet's link. Use a first name if you prefer.</li>
+<li>The optional phone or email is shown only to the organizer, on their private edit page and in their spreadsheet download.</li>
+<li>There are no accounts, no ads and no advertising trackers. We count page views and sign-ups without cookies to see what works.</li>
+<li>Your browser keeps your own edit links and sign-ups in local storage so you can find them again. Clearing site data removes them from the browser, not from the sheet.</li>
+<li>An organizer can delete any sign-up. To have a whole sheet deleted, write to the address below with its link.</li>
+</ul>
+<p>Contact: support@idealailabs.com</p>
+</section>`;
+  return layout({ title: `Privacy · ${BRAND}`, desc: `How ${BRAND} handles sign-up sheet data.`, canonical: '/privacy', body, page: 'static', base });
+}
+
+export function notFoundPage({ base, msg = 'That page or sheet does not exist.' }) {
+  return layout({ title: `Not found · ${BRAND}`, body: `<section class="wrap narrow center"><h1 class="h-page">Not found</h1><p>${h(msg)}</p><p><a class="btn" href="/">Make a new sheet</a></p></section>`, page: 'static', noindex: true, base });
+}
