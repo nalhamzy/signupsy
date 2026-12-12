@@ -321,3 +321,25 @@ test('mail: SigV4 signing key matches the AWS documented example; log mode sends
   assert.match(called.init.headers.authorization, /^AWS4-HMAC-SHA256 Credential=AKID\/\d{8}\/us-east-1\/ses\/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=[0-9a-f]{64}$/);
   assert.deepEqual(JSON.parse(called.init.body).ReplyToAddresses, ['o@x.co']);
 });
+
+test('installable: manifest, icons, service worker, offline page', async () => {
+  await withServer(async (call) => {
+    const home = await call('GET', '/');
+    assert.ok(home.text.includes('<link rel="manifest" href="/manifest.webmanifest">'));
+    assert.ok(home.text.includes('apple-touch-icon.png'));
+    const m = await call('GET', '/manifest.webmanifest');
+    assert.equal(m.headers.get('content-type'), 'application/manifest+json');
+    assert.equal(m.json.display, 'standalone');
+    for (const i of m.json.icons) assert.equal((await call('GET', i.src)).status, 200, i.src);
+    assert.ok(m.json.icons.some((i) => i.purpose === 'maskable' && i.sizes === '512x512'));
+    const sw = await call('GET', '/sw.js');
+    assert.equal(sw.headers.get('cache-control'), 'no-cache');
+    assert.match(sw.headers.get('content-type'), /javascript/);
+    // everything the worker pre-caches must exist, with the same versions the pages use
+    const shell = JSON.parse(sw.text.match(/const SHELL = (\[.*?\]);/)[1].replace(/'/g, '"'));
+    for (const u of shell) assert.equal((await call('GET', u)).status, 200, u);
+    assert.ok(shell.includes(home.text.match(/href="(\/app\.css\?v=\d+)"/)[1]), 'css version matches');
+    assert.ok(shell.includes(home.text.match(/src="(\/app\.js\?v=\d+)"/)[1]), 'js version matches');
+    assert.equal((await call('GET', '/apple-touch-icon.png')).status, 200);
+  });
+});

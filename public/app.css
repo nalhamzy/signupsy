@@ -193,3 +193,11 @@ input[type=color] { width: 48px; height: 36px; padding: 2px; border: 1px solid v
 .price { font-size: 2rem; font-weight: 800; margin: 4px 0 0; letter-spacing: -.02em; }
 .steps-list li { margin: 6px 0; }
 @media (max-width: 640px) { .pro-grid, .plans { grid-template-columns: 1fr; } }
+
+/* install (home screen) */
+.install-tip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); font-size: .95rem; }
+.install-tip[hidden] { display: none; }
+.install-tip .row { margin: 0; align-items: center; gap: 12px; }
+.offline { padding: 64px 20px; }
+.offline img { border-radius: 16px; }
+@media (display-mode: standalone) { .top { padding-top: env(safe-area-inset-top); } }

@@ -157,6 +157,40 @@
     render();
   }
 
+  // ---------- install (home screen app) ----------
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('/sw.js').catch(() => { /* not critical */ });
+  }
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let installEvt = null;
+  function showInstall() {
+    if (standalone || store.get('hu_install_no', 0) > Date.now()) return;
+    $$('[data-install]').forEach((el) => {
+      const go = $('[data-install-go]', el);
+      if (installEvt) { go.hidden = false; el.hidden = false; }
+      else if (isIos) {
+        $('[data-install-text]', el).textContent = 'Tap the Share button, then "Add to Home Screen".';
+        go.hidden = true; el.hidden = false;
+      }
+    });
+  }
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; showInstall(); });
+  addEventListener('appinstalled', () => { $$('[data-install]').forEach((el) => (el.hidden = true)); toast('Added to your home screen'); });
+  document.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-install-go]') && installEvt) {
+      installEvt.prompt();
+      const { outcome } = await installEvt.userChoice.catch(() => ({}));
+      installEvt = null;
+      if (outcome === 'accepted') $$('[data-install]').forEach((el) => (el.hidden = true));
+    }
+    if (e.target.closest('[data-install-no]')) {
+      store.set('hu_install_no', Date.now() + 30 * 86400000);
+      $$('[data-install]').forEach((el) => (el.hidden = true));
+    }
+  });
+  showInstall();
+
   // ---------- pages ----------
   if (page === 'home') {
     const from = new URLSearchParams(location.search).get('from');

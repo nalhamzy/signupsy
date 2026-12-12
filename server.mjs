@@ -22,7 +22,7 @@ const DB_FILE = process.env.DATA_DIR === ':memory:' ? ':memory:' : join(process.
 const checkout = () => ({ monthly: process.env.CHECKOUT_MONTHLY_URL || '', yearly: process.env.CHECKOUT_YEARLY_URL || '' });
 
 export function makeServer({ db = openDb(DB_FILE), base = BASE, mailer = makeMailer(), proOpts = {} } = {}) {
-  const MIME = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
+  const MIME = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8' };
 
   // Tiny per-IP rate limit for writes.
   const hits = new Map();
@@ -167,7 +167,7 @@ export function makeServer({ db = openDb(DB_FILE), base = BASE, mailer = makeMai
     if (method !== 'GET' && method !== 'HEAD') return send(res, 405, 'Method not allowed', 'text/plain');
 
     // ----- pages -----
-    if (path === '/') { db.logEvent('view_home', '', url.searchParams.get('from') ? 'from_sheet' : ''); return send(res, 200, P.homePage({ base })); }
+    if (path === '/') { db.logEvent('view_home', '', url.searchParams.get('from') ? 'from_sheet' : url.searchParams.get('source') === 'app' ? 'app' : ''); return send(res, 200, P.homePage({ base })); }
     if (path === '/new') {
       const q = (url.searchParams.get('q') || '').slice(0, 500);
       const t = templateBySlug.get(url.searchParams.get('t') || '');
@@ -210,7 +210,7 @@ export function makeServer({ db = openDb(DB_FILE), base = BASE, mailer = makeMai
     if (/^\/[\w.-]+$/.test(path) && MIME[extname(path)]) {
       try {
         const buf = await readFile(join(ROOT, 'public', path.slice(1)));
-        return send(res, 200, buf, MIME[extname(path)], { 'cache-control': 'public, max-age=3600' });
+        return send(res, 200, buf, MIME[extname(path)], { 'cache-control': path === '/sw.js' ? 'no-cache' : 'public, max-age=3600' });
       } catch { /* fall through */ }
     }
     return send(res, 404, P.notFoundPage({ base }));

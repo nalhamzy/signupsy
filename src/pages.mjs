@@ -33,7 +33,11 @@ ${base ? `<meta property="og:image" content="${h(base + ogImage)}">` : ''}
 <meta name="theme-color" content="#fbfaf7">
 ${process.env.GSC_TOKEN && page === 'home' ? `<meta name="google-site-verification" content="${h(process.env.GSC_TOKEN)}">` : ''}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/app.css?v=2">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="${BRAND}">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="/app.css?v=3">
 ${head}
 </head>
 <body data-page="${h(page)}">
@@ -44,10 +48,16 @@ ${head}
 <p class="foot-links">${TEMPLATES.map((t) => `<a href="/${t.slug}">${h(t.name)}</a>`).join('')}<a href="/pro">Pro</a><a href="/privacy">Privacy</a></p>
 </div></footer>
 ${data ? `<script id="data" type="application/json">${json(data)}</script>` : ''}
-<script src="/app.js?v=2" defer></script>
+<script src="/app.js?v=3" defer></script>
 </body>
 </html>`;
 }
+
+// Shown by app.js only where installing is possible and the site is not already installed.
+const INSTALL_TIP = `<div class="install-tip" data-install hidden>
+  <span><strong>Keep ${BRAND} on your phone.</strong> <span data-install-text>Open your sheets in one tap, like an app.</span></span>
+  <span class="row"><button type="button" class="btn btn-small" data-install-go hidden>Add to home screen</button><button type="button" class="linkbtn" data-install-no>Not now</button></span>
+</div>`;
 
 const EXAMPLES = [
   'Holiday potluck at my place Dec 20 for 16 people',
@@ -78,6 +88,7 @@ export function homePage({ base }) {
   <h2>My sheets</h2>
   <p class="muted small">Saved in this browser only.</p>
   <ul class="mine-list"></ul>
+  ${INSTALL_TIP}
 </section>
 
 <section class="wrap how">
@@ -182,6 +193,7 @@ export function adminPage({ sheet, key, base, mailOn = false, checkout = {} }) {
     <label>Link to share with your group<div class="copyrow"><input readonly value="${h(base)}/s/${h(sheet.id)}" data-public-link><button class="btn btn-small" data-copy="[data-public-link]">Copy</button></div></label>
     <div class="share" data-share></div>
     <label>Your private edit link<div class="copyrow"><input readonly value="${h(base)}/e/${h(sheet.id)}?k=${h(key)}" data-admin-link><button class="btn btn-small btn-ghost" data-copy="[data-admin-link]">Copy</button></div></label>
+    ${INSTALL_TIP}
     <p class="row"><a class="btn btn-ghost btn-small" href="/s/${h(sheet.id)}">Open the sheet</a> <a class="btn btn-ghost btn-small" href="/api/sheets/${h(sheet.id)}/export.csv?k=${h(key)}">Download spreadsheet (CSV)</a></p>
   </div>
   <section id="pro" class="pro-panel card" aria-labelledby="pro-h"></section>
