@@ -43,7 +43,8 @@ export async function draft(text, now = new Date(), env = process.env) {
       date: /^\d{4}-\d{2}-\d{2}$/.test(j.date || '') ? j.date : base.date,
       time: String(j.time || base.time).slice(0, 40),
       location: String(j.location || base.location).slice(0, 100),
-      slots,
+      // Dated series (meal trains, weekly rotas) keep the parser's slots: they carry real dates for reminders.
+      slots: base.slots.length && base.slots.every((s) => s.date) ? base.slots : slots,
       source: 'ai',
     };
   } catch {

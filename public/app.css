@@ -174,3 +174,22 @@ input:focus, textarea:focus { outline: 0; border-color: var(--accent); box-shado
   .hero { padding-top: 36px; }
   .magic .btn { align-self: stretch; }
 }
+
+/* Pro */
+.org-logo { display: block; max-height: 56px; max-width: 220px; width: auto; object-fit: contain; margin: 0 0 10px; }
+.pro-panel { margin-top: 24px; }
+.pro-panel h2 { margin-top: 0; }
+.pro-panel h3 { font-size: 1rem; margin: 0 0 8px; }
+.pro-panel .copyrow input { background: #fff; }
+.pro-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 8px; }
+.pro-grid .row { align-items: center; }
+.file-btn { position: relative; cursor: pointer; }
+input[type=color] { width: 48px; height: 36px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
+.check[hidden] { display: none; }
+.plans { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 8px; }
+.plan { display: flex; flex-direction: column; gap: 6px; }
+.plan .ticks { flex: 1; align-content: start; }
+.plan-pro { border: 2px solid var(--accent); }
+.price { font-size: 2rem; font-weight: 800; margin: 4px 0 0; letter-spacing: -.02em; }
+.steps-list li { margin: 6px 0; }
+@media (max-width: 640px) { .pro-grid, .plans { grid-template-columns: 1fr; } }

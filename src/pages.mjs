@@ -1,5 +1,6 @@
 import { TEMPLATES } from './templates.mjs';
 import { prettyDate } from './parse.mjs';
+import { accentPalette } from './db.mjs';
 
 export const BRAND = 'Signupsy';
 export const h = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -7,7 +8,13 @@ const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028|\
 
 const LOGO = `<a class="logo" href="/" aria-label="${BRAND} home"><span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="9" fill="var(--accent)"/><path d="M10 22V12.5a1.6 1.6 0 0 1 3.2 0V17m0-7.5a1.6 1.6 0 0 1 3.2 0V17m0-6a1.6 1.6 0 0 1 3.2 0V17m0-3.5a1.6 1.6 0 0 1 3.2 0V20c0 3.3-2.7 6-6 6h-1c-2.4 0-4.3-1.1-5.6-3l-2.4-3.6a1.5 1.5 0 0 1 2.4-1.8L10 19" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>${BRAND}</span></a>`;
 
-export function layout({ title, desc = '', canonical = '', body, page, noindex = false, data = null, base = '', ogImage = '/og.png' }) {
+// Pro sheets can carry the organizer's colour. Values are validated #rrggbb, so safe to inline.
+function accentStyle(hex) {
+  const p = accentPalette(hex);
+  return p ? `<style>:root{--accent:${p.accent};--accent-ink:${p.ink};--accent-soft:${p.soft}}</style>` : '';
+}
+
+export function layout({ title, desc = '', canonical = '', body, page, noindex = false, data = null, base = '', ogImage = '/og.png', head = '' }) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -26,17 +33,18 @@ ${base ? `<meta property="og:image" content="${h(base + ogImage)}">` : ''}
 <meta name="theme-color" content="#fbfaf7">
 ${process.env.GSC_TOKEN && page === 'home' ? `<meta name="google-site-verification" content="${h(process.env.GSC_TOKEN)}">` : ''}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/app.css?v=1">
+<link rel="stylesheet" href="/app.css?v=2">
+${head}
 </head>
 <body data-page="${h(page)}">
 <header class="top"><div class="wrap top-in">${LOGO}<nav><a href="/#mine" class="nav-mine" hidden>My sheets</a><a href="/new" class="btn btn-small">New sheet</a></nav></div></header>
 <main>${body}</main>
 <footer class="foot"><div class="wrap">
 <p><strong>${BRAND}</strong>: free sign-up sheets. No ads on your sheet, no accounts for anyone.</p>
-<p class="foot-links">${TEMPLATES.map((t) => `<a href="/${t.slug}">${h(t.name)}</a>`).join('')}<a href="/privacy">Privacy</a></p>
+<p class="foot-links">${TEMPLATES.map((t) => `<a href="/${t.slug}">${h(t.name)}</a>`).join('')}<a href="/pro">Pro</a><a href="/privacy">Privacy</a></p>
 </div></footer>
 ${data ? `<script id="data" type="application/json">${json(data)}</script>` : ''}
-<script src="/app.js?v=1" defer></script>
+<script src="/app.js?v=2" defer></script>
 </body>
 </html>`;
 }
@@ -117,6 +125,7 @@ export function sheetPage({ sheet, base }) {
   const body = `
 <section class="wrap narrow sheet">
   <div class="sheet-head">
+    ${sheet.logo ? `<img class="org-logo" src="${h(sheet.logo)}" alt="" height="56">` : ''}
     <h1>${h(sheet.title)}</h1>
     <p class="meta">${[when, sheet.location].filter(Boolean).map(h).join(' · ')}</p>
     ${sheet.organizer ? `<p class="muted small">Organized by ${h(sheet.organizer)}</p>` : ''}
@@ -138,13 +147,14 @@ export function sheetPage({ sheet, base }) {
     <h2 id="claim-title">Sign up</h2>
     <label>Your name<input name="name" required maxlength="60" autocomplete="name"></label>
     <label>What are you bringing? <span class="muted">(optional, everyone sees this)</span><input name="note" maxlength="140"></label>
-    <label>Phone or email <span class="muted">(optional, only the organizer sees this)</span><input name="contact" maxlength="120" autocomplete="email"></label>
+    <label>${sheet.reminders ? 'Email or phone' : 'Phone or email'} <span class="muted">(optional, only the organizer sees this)</span><input name="contact" maxlength="120" autocomplete="email"></label>
+    ${sheet.reminders ? '<label class="check" data-remind hidden><input type="checkbox" name="remind" checked> Email me a reminder the day before</label>' : ''}
     <input name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
     <p class="err" role="alert"></p>
     <div class="row"><button class="btn" value="ok" type="submit">Sign me up</button><button class="btn btn-ghost" value="cancel" formnovalidate type="button" data-close>Cancel</button></div>
   </form>
 </dialog>`;
-  return layout({ title: `${sheet.title} · Sign up`, desc, canonical: `/s/${sheet.id}`, body, page: 'sheet', noindex: true, data: { sheet }, base });
+  return layout({ title: `${sheet.title} · Sign up`, desc, canonical: `/s/${sheet.id}`, body, page: 'sheet', noindex: true, data: { sheet }, base, head: accentStyle(sheet.accent) });
 }
 
 export function slotItem(s, closed) {
@@ -161,7 +171,7 @@ export function slotItem(s, closed) {
 </li>`;
 }
 
-export function adminPage({ sheet, key, base }) {
+export function adminPage({ sheet, key, base, mailOn = false, checkout = {} }) {
   const body = `
 <section class="wrap narrow">
   <div class="banner banner-key">
@@ -174,12 +184,13 @@ export function adminPage({ sheet, key, base }) {
     <label>Your private edit link<div class="copyrow"><input readonly value="${h(base)}/e/${h(sheet.id)}?k=${h(key)}" data-admin-link><button class="btn btn-small btn-ghost" data-copy="[data-admin-link]">Copy</button></div></label>
     <p class="row"><a class="btn btn-ghost btn-small" href="/s/${h(sheet.id)}">Open the sheet</a> <a class="btn btn-ghost btn-small" href="/api/sheets/${h(sheet.id)}/export.csv?k=${h(key)}">Download spreadsheet (CSV)</a></p>
   </div>
+  <section id="pro" class="pro-panel card" aria-labelledby="pro-h"></section>
   <h2>Who signed up <span class="muted small" data-totals></span></h2>
   <div id="roster" class="roster"></div>
   <h2>Edit the sheet</h2>
   <form id="editor" class="editor" autocomplete="off"></form>
 </section>`;
-  return layout({ title: `Edit · ${sheet.title}`, body, page: 'admin', noindex: true, data: { sheet, key }, base });
+  return layout({ title: `Edit · ${sheet.title}`, body, page: 'admin', noindex: true, data: { sheet, key, mailOn, buy: !!(checkout.monthly || checkout.yearly) }, base, head: accentStyle(sheet.accent) });
 }
 
 export function templatePage({ t, draft, base }) {
@@ -213,6 +224,56 @@ export function templatePage({ t, draft, base }) {
   return layout({ title: t.title, desc: t.desc, canonical: `/${t.slug}`, body, page: 'template', base });
 }
 
+export function proPage({ base, checkout = {} }) {
+  const buy = (url, label, cls = 'btn btn-big') => url ? `<a class="${cls}" href="${h(url)}" rel="noopener">${label}</a>` : '';
+  const anyBuy = checkout.monthly || checkout.yearly;
+  const body = `
+<section class="hero hero-sm"><div class="wrap narrow">
+  <p class="eyebrow">${BRAND} Pro</p>
+  <h1>Fewer no-shows.<br>Sheets that look like yours.</h1>
+  <p class="lede">Sheets stay free for everyone. Pro adds the things organizers of regular events ask for.</p>
+</div></section>
+<section class="wrap narrow">
+  <div class="plans">
+    <div class="card plan">
+      <strong>Free</strong>
+      <p class="price">$0</p>
+      <ul class="ticks">
+        <li>Unlimited sheets and sign-ups</li>
+        <li>No ads, no accounts</li>
+        <li>Spreadsheet download</li>
+        <li>Add-to-calendar for sign-ups</li>
+      </ul>
+      <a class="btn btn-ghost" href="/new">Make a free sheet</a>
+    </div>
+    <div class="card plan plan-pro">
+      <strong>Pro</strong>
+      <p class="price">$4.99<span class="muted small"> a month</span></p>
+      <p class="muted small">or $39 a year (save 35%)</p>
+      <ul class="ticks">
+        <li><strong>Reminder emails</strong> the day before, to everyone who asks for one</li>
+        <li><strong>Sign-up alerts</strong>: an email each time someone signs up</li>
+        <li><strong>Your logo and colour</strong> on your sheets</li>
+        <li>One key for all your sheets, on any device</li>
+      </ul>
+      ${anyBuy ? `<p class="row">${buy(checkout.monthly, 'Get Pro monthly')}${buy(checkout.yearly, 'Yearly', 'btn btn-ghost')}</p>` : '<p class="banner">Pro opens soon. Sheets are free in the meantime.</p>'}
+    </div>
+  </div>
+  <h2>How it works</h2>
+  <ol class="steps-list">
+    <li>Buy Pro. Your Pro key arrives by email with the receipt.</li>
+    <li>Open any of your sheets' edit pages and paste the key into the Pro box.</li>
+    <li>That browser remembers the key, so every new sheet you make starts with Pro on.</li>
+  </ol>
+  <h2>Questions</h2>
+  <details class="faq"><summary>Do the people signing up need anything?</summary><p>No. They still sign up with just a name. Anyone who wants a reminder ticks a box and gives an email.</p></details>
+  <details class="faq"><summary>Can I cancel?</summary><p>Yes, any time, from the link in your receipt email. Your sheets stay up and keep working; the Pro extras switch off at the end of the period you paid for.</p></details>
+  <details class="faq"><summary>When do reminders go out?</summary><p>At 9am the day before, in your time zone. For a weekly rota or a meal train, each person is reminded the day before their own date.</p></details>
+  <details class="faq"><summary>Does Pro remove the ${BRAND} name?</summary><p>No. Your logo and colour go on top, and a small "make your own sheet" note stays at the bottom. That note is how ${BRAND} stays free.</p></details>
+</section>`;
+  return layout({ title: `${BRAND} Pro: Reminder Emails and Your Own Logo`, desc: 'Sign-up sheets stay free. Pro adds reminder emails the day before, sign-up alerts and your own logo and colour, for $4.99 a month.', canonical: '/pro', body, page: 'pro', base });
+}
+
 export function privacyPage({ base }) {
   const body = `<section class="wrap narrow prose">
 <h1 class="h-page">Privacy</h1>
@@ -222,6 +283,8 @@ export function privacyPage({ base }) {
 <li>The optional phone or email is shown only to the organizer, on their private edit page and in their spreadsheet download.</li>
 <li>There are no accounts, no ads and no advertising trackers. We count page views and sign-ups without cookies to see what works.</li>
 <li>Your browser keeps your own edit links and sign-ups in local storage so you can find them again. Clearing site data removes them from the browser, not from the sheet.</li>
+<li>On Pro sheets, if you give an email and tick the reminder box, we email you one reminder the day before. If the organizer switches on sign-up alerts, they get an email with your name, note and contact when you sign up. We use your email for nothing else.</li>
+<li>Pro is bought through Lemon Squeezy, which handles the payment and sends you a Pro key. We never see your card.</li>
 <li>An organizer can delete any sign-up. To have a whole sheet deleted, write to the address below with its link.</li>
 </ul>
 <p>Contact: support@idealailabs.com</p>

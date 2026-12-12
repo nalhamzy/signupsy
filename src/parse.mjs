@@ -272,7 +272,8 @@ function datedSlots(t, now, startIso, kind) {
     const everyOther = /\bevery other day\b/.test(t);
     const meal = /\blunch/.test(t) ? 'Lunch' : 'Dinner';
     for (let i = 0; i < Math.min(days, MAX_SLOTS * (everyOther ? 2 : 1)); i += everyOther ? 2 : 1) {
-      out.push(slot(`${meal} · ${prettyDate(isoDate(addDays(start, i)))}`, 1));
+      const day = isoDate(addDays(start, i));
+      out.push({ ...slot(`${meal} · ${prettyDate(day)}`, 1), date: day });
     }
     return out;
   }
@@ -287,8 +288,9 @@ function datedSlots(t, now, startIso, kind) {
   const what = kind === 'carpool' ? 'Driver' : /\bgame\b/.test(t) ? 'Game snacks' : 'Snacks';
   const perWeek = kind === 'carpool' && /\b(both ways|there and back|to and from)\b/.test(t) ? ['Drive there', 'Drive back'] : [what];
   for (let i = 0; i < Math.min(weeks, MAX_SLOTS); i++) {
-    const d = prettyDate(isoDate(addDays(start, i * 7)));
-    for (const p of perWeek) out.push(slot(`${p} · ${d}`, 1));
+    const day = isoDate(addDays(start, i * 7));
+    const d = prettyDate(day);
+    for (const p of perWeek) out.push({ ...slot(`${p} · ${d}`, 1), date: day });
   }
   return out;
 }

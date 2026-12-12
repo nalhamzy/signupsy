@@ -10,13 +10,18 @@ import { draft } from './src/ai.mjs';
 import { parseSentence } from './src/parse.mjs';
 import { TEMPLATES, templateBySlug } from './src/templates.mjs';
 import * as P from './src/pages.mjs';
+import { makeMailer } from './src/mail.mjs';
+import { startMailWorker, signupNoticeEmail } from './src/remind.mjs';
+import { activateKey, makeCompKey, recheckKeys } from './src/pro.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8792);
 const BASE = (process.env.BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 const DB_FILE = process.env.DATA_DIR === ':memory:' ? ':memory:' : join(process.env.DATA_DIR || join(ROOT, 'data'), 'signupsy.sqlite');
 
-export function makeServer({ db = openDb(DB_FILE), base = BASE } = {}) {
+const checkout = () => ({ monthly: process.env.CHECKOUT_MONTHLY_URL || '', yearly: process.env.CHECKOUT_YEARLY_URL || '' });
+
+export function makeServer({ db = openDb(DB_FILE), base = BASE, mailer = makeMailer(), proOpts = {} } = {}) {
   const MIME = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
 
   // Tiny per-IP rate limit for writes.
@@ -53,12 +58,12 @@ export function makeServer({ db = openDb(DB_FILE), base = BASE } = {}) {
   };
   const sendJson = (res, status, obj) => send(res, status, JSON.stringify(obj), 'application/json; charset=utf-8', { 'cache-control': 'no-store' });
 
-  async function body(req) {
+  async function body(req, max = 64 * 1024) {
     let size = 0;
     const chunks = [];
     for await (const c of req) {
       size += c.length;
-      if (size > 64 * 1024) throw new UserError('Too much data.', 413);
+      if (size > max) throw new UserError('Too much data.', 413);
       chunks.push(c);
     }
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw new UserError('Bad request.'); }
@@ -102,8 +107,44 @@ export function makeServer({ db = openDb(DB_FILE), base = BASE } = {}) {
         const b = await body(req);
         if (b.website) return sendJson(res, 200, { claimId: 0, editKey: '' });
         const out = db.claim(m[1], b);
-        db.logEvent('claim', m[1]);
-        return sendJson(res, 201, { ...out, sheet: db.getSheet(m[1]) });
+        db.logEvent('claim', m[1], out.remind ? 'remind' : '');
+        const sheet = db.getSheet(m[1]);
+        const row = db.sheetRow(m[1]);
+        if (mailer.enabled && sheet.pro && row.notify_signups && row.organizer_email) {
+          const slot = sheet.slots.find((s) => s.claims.some((c) => c.id === out.claimId));
+          const claimRow = db.claimById(out.claimId);
+          const mail = signupNoticeEmail({ sheet, slot, claim: claimRow, adminKey: row.admin_key, base });
+          db.queueEmail({ sheetId: m[1], claimId: out.claimId, kind: 'signup_notice', to: row.organizer_email, subject: mail.subject, body: mail.body });
+        }
+        return sendJson(res, 201, { ...out, sheet });
+      }
+      m = path.match(/^\/api\/sheets\/([A-Za-z0-9]{8})\/(pro|settings|logo)$/);
+      if (m) {
+        const key = url.searchParams.get('k') || req.headers['x-admin-key'];
+        const [, id, what] = m;
+        if (what === 'pro' && method === 'POST') {
+          if (limited(ip + ':pro', 8)) throw new UserError('Too many tries. Wait a minute.', 429);
+          if (!db.isAdmin(id, key)) throw new UserError('That edit link is not valid.', 403);
+          const b = await body(req);
+          const k = await activateKey(db, b.key, proOpts);
+          const out = db.attachProKey(id, key, k.key);
+          db.logEvent('pro_attached', id, k.source);
+          return sendJson(res, 200, { sheet: out, proKey: k.key });
+        }
+        if (what === 'pro' && method === 'DELETE') return sendJson(res, 200, { sheet: db.detachProKey(id, key) });
+        if (what === 'settings' && method === 'PUT') return sendJson(res, 200, { sheet: db.updateSettings(id, key, await body(req)) });
+        if (what === 'logo' && method === 'PUT') {
+          const b = await body(req, 400 * 1024);
+          const mt = String(b.image || '').match(/^data:image\/[a-z+]+;base64,([A-Za-z0-9+/=]+)$/);
+          if (!mt) throw new UserError('Use a PNG, JPG or WebP image.', 415);
+          return sendJson(res, 200, { sheet: db.setLogo(id, key, Buffer.from(mt[1], 'base64')) });
+        }
+        if (what === 'logo' && method === 'DELETE') return sendJson(res, 200, { sheet: db.removeLogo(id, key) });
+      }
+      if (path === '/api/pro/keys' && method === 'POST') {
+        if (!process.env.STATS_KEY || url.searchParams.get('k') !== process.env.STATS_KEY) return sendJson(res, 404, { error: 'Not found.' });
+        const b = await body(req);
+        return sendJson(res, 201, makeCompKey(db, { email: String(b.email || ''), note: String(b.note || '') }));
       }
       m = path.match(/^\/api\/sheets\/([A-Za-z0-9]{8})\/claims\/(\d+)$/);
       if (m && method === 'DELETE') {
@@ -144,12 +185,19 @@ export function makeServer({ db = openDb(DB_FILE), base = BASE } = {}) {
     if (m) {
       const key = url.searchParams.get('k') || '';
       if (!db.isAdmin(m[1], key)) return send(res, 404, P.notFoundPage({ base, msg: 'That edit link is not valid. Check you copied all of it.' }));
-      return send(res, 200, P.adminPage({ sheet: db.getSheet(m[1], { admin: true }), key, base }), undefined, { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+      return send(res, 200, P.adminPage({ sheet: db.getSheet(m[1], { admin: true }), key, base, mailOn: mailer.enabled, checkout: checkout() }), undefined, { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
     }
     if (path === '/privacy') return send(res, 200, P.privacyPage({ base }));
+    if (path === '/pro') { db.logEvent('view_pro', '', (url.searchParams.get('from') || '').slice(0, 20)); return send(res, 200, P.proPage({ base, checkout: checkout() })); }
+    m = path.match(/^\/logo\/([A-Za-z0-9]{8})$/);
+    if (m) {
+      const logo = db.getLogo(m[1]);
+      if (!logo) return send(res, 404, 'Not found', 'text/plain');
+      return send(res, 200, logo.data, logo.mime, { 'cache-control': 'public, max-age=86400', 'content-security-policy': "default-src 'none'" });
+    }
     if (path === '/robots.txt') return send(res, 200, `User-agent: *\nDisallow: /s/\nDisallow: /e/\nDisallow: /new\nDisallow: /api/\nSitemap: ${base}/sitemap.xml\n`, 'text/plain; charset=utf-8');
     if (path === '/sitemap.xml') {
-      const urls = ['/', ...TEMPLATES.map((t) => `/${t.slug}`), '/privacy'];
+      const urls = ['/', ...TEMPLATES.map((t) => `/${t.slug}`), '/pro', '/privacy'];
       return send(res, 200, `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${base}${u === '/' ? '/' : u}</loc></url>`).join('')}</urlset>\n`, 'application/xml; charset=utf-8');
     }
     if (path === '/healthz') return send(res, 200, 'ok', 'text/plain');
@@ -189,9 +237,11 @@ function sendJsonSafe(res, status, obj) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const db = openDb(DB_FILE);
-  const srv = makeServer({ db });
-  srv.listen(PORT, () => console.log(`Signupsy on ${BASE} (db ${DB_FILE})`));
-  const stop = () => { srv.close(() => { db.close(); process.exit(0); }); setTimeout(() => process.exit(0), 8000).unref(); };
+  const mailer = makeMailer();
+  const srv = makeServer({ db, mailer });
+  srv.listen(PORT, () => console.log(`Signupsy on ${BASE} (db ${DB_FILE}, mail ${mailer.provider})`));
+  const stopWorker = startMailWorker({ db, mailer, base: BASE, everyMs: 30_000, recheck: () => recheckKeys(db) });
+  const stop = () => { stopWorker(); srv.close(() => { db.close(); process.exit(0); }); setTimeout(() => process.exit(0), 8000).unref(); };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
 }

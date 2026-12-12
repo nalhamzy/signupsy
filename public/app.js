@@ -21,6 +21,8 @@
   const myClaims = () => store.get('hu_claims', {}); // { claimId: { sheet, key } }
 
   if (mine().length) $$('.nav-mine').forEach((a) => (a.hidden = false));
+  const TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } })();
+  const looksEmail = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v || '').trim());
 
   async function api(method, url, body, headers = {}) {
     const res = await fetch(url, {
@@ -76,7 +78,7 @@
       title: initial.title || '', date: initial.date || '', time: initial.time || '', location: initial.location || '',
       organizer: initial.organizer || store.get('hu_name', ''), description: initial.description || '',
       closed: !!initial.closed,
-      slots: (initial.slots || []).map((s) => ({ id: s.id ?? null, label: s.label || '', detail: s.detail || '', capacity: s.capacity || 1, taken: s.claims ? s.claims.length : 0 })),
+      slots: (initial.slots || []).map((s) => ({ id: s.id ?? null, label: s.label || '', detail: s.detail || '', capacity: s.capacity || 1, date: s.date || '', taken: s.claims ? s.claims.length : 0 })),
     };
     const isAdmin = page === 'admin';
     function row(s, i) {
@@ -126,7 +128,7 @@
       if (!b || b.type === 'submit') return;
       pull();
       const i = Number(b.closest('.erow')?.dataset.i);
-      if (b.hasAttribute('data-add')) { if (st.slots.length < 60) st.slots.push({ id: null, label: '', detail: '', capacity: 1, taken: 0 }); }
+      if (b.hasAttribute('data-add')) { if (st.slots.length < 60) st.slots.push({ id: null, label: '', detail: '', capacity: 1, date: '', taken: 0 }); }
       else if (b.hasAttribute('data-del')) {
         if (st.slots[i].taken && !confirm(`${st.slots[i].taken} people signed up for this. Delete it and their sign-ups?`)) return;
         st.slots.splice(i, 1);
@@ -148,7 +150,7 @@
       btn.disabled = true;
       try {
         if (st.organizer) store.set('hu_name', st.organizer);
-        await onSubmit({ ...st, slots: slots.map(({ id, label, detail, capacity }) => ({ id, label, detail, capacity })), website: form.elements.website.value });
+        await onSubmit({ ...st, slots: slots.map(({ id, label, detail, capacity, date }) => ({ id, label, detail, capacity, date })), website: form.elements.website.value });
       } catch (x) { err.textContent = x.message; }
       btn.disabled = false;
     });
@@ -171,7 +173,7 @@
     editor($('#editor'), d, {
       submitLabel: 'Publish and get my link',
       async onSubmit(payload) {
-        const out = await api('POST', '/api/sheets', { ...payload, kind: d.kind, template: d.template || '', from: store.get('hu_from', '') });
+        const out = await api('POST', '/api/sheets', { ...payload, kind: d.kind, template: d.template || '', from: store.get('hu_from', ''), proKey: store.get('hu_pro', ''), tz: TZ });
         saveMine({ id: out.id, key: out.adminKey, title: payload.title, at: Date.now() });
         location.href = `/e/${out.id}?k=${encodeURIComponent(out.adminKey)}&new=1`;
       },
@@ -192,7 +194,7 @@
       $('[data-totals]').textContent = `${sheet.totals.filled} of ${sheet.totals.slots} spots`;
       const rows = sheet.slots.flatMap((s) => s.claims.map((c) => ({ s, c })));
       roster.innerHTML = rows.length ? `<table><thead><tr><th>Slot</th><th>Name</th><th>Note</th><th>Contact</th><th></th></tr></thead><tbody>${
-        rows.map(({ s, c }) => `<tr><td>${esc(s.label)}</td><td>${esc(c.name)}</td><td>${esc(c.note)}</td><td>${esc(c.contact)}</td><td><button class="icon" data-rm="${c.id}" aria-label="Remove ${esc(c.name)}">✕</button></td></tr>`).join('')
+        rows.map(({ s, c }) => `<tr><td>${esc(s.label)}</td><td>${esc(c.name)}</td><td>${esc(c.note)}</td><td>${esc(c.contact)}${c.remind ? ' <span class="tag" title="Asked for a reminder email">reminder</span>' : ''}</td><td><button class="icon" data-rm="${c.id}" aria-label="Remove ${esc(c.name)}">✕</button></td></tr>`).join('')
       }</tbody></table>` : '<p class="muted">Nobody yet. Share the link above.</p>';
     }
     roster.addEventListener('click', async (e) => {
@@ -204,12 +206,122 @@
       } catch (x) { toast(x.message); }
     });
     renderRoster();
+
+    // ----- Pro panel -----
+    const pro = $('#pro');
+    const proUrl = (what) => `/api/sheets/${sheet.id}/${what}?k=${encodeURIComponent(key)}`;
+    function emailSummary() {
+      const e = sheet.emails || {};
+      const asked = sheet.slots.reduce((n, s) => n + s.claims.filter((c) => c.remind).length, 0);
+      const parts = [`${asked} ${asked === 1 ? 'person' : 'people'} asked for a reminder`];
+      if (e.reminder_sent) parts.push(`${e.reminder_sent} reminder${e.reminder_sent === 1 ? '' : 's'} sent`);
+      if (e.signup_notice_sent) parts.push(`${e.signup_notice_sent} alert${e.signup_notice_sent === 1 ? '' : 's'} sent to you`);
+      if (e.reminder_failed || e.signup_notice_failed) parts.push(`${(e.reminder_failed || 0) + (e.signup_notice_failed || 0)} could not be delivered`);
+      return parts.join(' · ');
+    }
+    function renderPro() {
+      const saved = store.get('hu_pro', '');
+      if (!sheet.pro) {
+        pro.innerHTML = `<h2 id="pro-h">Pro <span class="muted small">reminder emails, sign-up alerts, your logo</span></h2>
+          ${sheet.proLapsed ? '<p class="banner">The Pro key on this sheet is no longer active. Renew it, or paste a new key.</p>' : ''}
+          <form data-pro-form class="copyrow"><input name="key" aria-label="Pro key" placeholder="Paste your Pro key" maxlength="64" autocomplete="off" spellcheck="false" value="${esc(saved)}"><button class="btn btn-small">Switch on Pro</button></form>
+          <p class="err" role="alert"></p>
+          <p class="small muted">${DATA.buy ? 'No key yet? <a href="/pro?from=edit">Get Pro</a> for $4.99 a month.' : '<a href="/pro?from=edit">What Pro adds</a>'}</p>`;
+        return;
+      }
+      const noDate = !sheet.date && !sheet.slots.some((s) => s.date);
+      pro.innerHTML = `<h2 id="pro-h">Pro is on <span class="muted small">key ${esc(sheet.proKeyHint)}</span></h2>
+        ${DATA.mailOn ? '' : '<p class="banner">Emails are not switched on yet. Your settings are saved and start working once they are.</p>'}
+        <div class="pro-grid">
+          <div><h3>Your logo</h3>
+            ${sheet.logo ? `<img class="org-logo" src="${esc(sheet.logo)}" alt="Your logo" height="56">` : '<p class="muted small">PNG, JPG or WebP. Shown at the top of your sheet.</p>'}
+            <p class="row"><label class="btn btn-small btn-ghost file-btn">${sheet.logo ? 'Change' : 'Choose image'}<input type="file" accept="image/png,image/jpeg,image/webp" data-logo class="sr"></label>${sheet.logo ? '<button type="button" class="btn btn-small btn-ghost" data-logo-rm>Remove</button>' : ''}</p>
+          </div>
+          <div><h3>Colour</h3>
+            <p class="row"><input type="color" data-accent aria-label="Sheet colour" value="${esc(sheet.savedAccent || '#f0532d')}"><button type="button" class="btn btn-small btn-ghost" data-accent-reset>Default</button></p>
+            <p class="muted small">Buttons and highlights use it.</p>
+          </div>
+        </div>
+        <form data-settings>
+          <label class="check"><input type="checkbox" name="reminders" ${sheet.remindersOn ? 'checked' : ''}> Offer a reminder email the day before (people tick a box when they sign up)</label>
+          ${sheet.remindersOn && noDate ? '<p class="small banner">Add a date to the sheet below so reminders know when to go out.</p>' : ''}
+          <label class="check"><input type="checkbox" name="notifySignups" ${sheet.notifySignups ? 'checked' : ''}> Email me each time someone signs up</label>
+          <label>Your email <span class="muted">(for alerts; people can reply to reminders to reach you)</span><input name="organizerEmail" type="email" maxlength="120" value="${esc(sheet.organizerEmail || '')}"></label>
+          <p class="err" role="alert"></p>
+          <p class="row"><button class="btn btn-small">Save Pro settings</button> <button type="button" class="linkbtn small" data-pro-off>Remove Pro from this sheet</button></p>
+        </form>
+        <p class="small muted">${esc(emailSummary())}</p>`;
+    }
+    const applyAccent = (hex) => { if (hex) document.documentElement.style.setProperty('--accent', hex); else document.documentElement.style.removeProperty('--accent'); };
+    async function shrink(file) {
+      const read = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
+      if (file.size <= 190 * 1024) return read(file);
+      const bmp = await createImageBitmap(file);
+      const scale = Math.min(1, 480 / bmp.height, 1200 / bmp.width);
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      let url = c.toDataURL('image/webp', 0.9);
+      if (!url.startsWith('data:image/webp') || url.length > 260000) url = c.toDataURL('image/png');
+      if (url.length > 260000) url = c.toDataURL('image/jpeg', 0.85);
+      return url;
+    }
+    pro.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const err = $('.err', pro);
+      if (err) err.textContent = '';
+      const btn = $('button:not([type=button])', f);
+      btn.disabled = true;
+      try {
+        if (f.matches('[data-pro-form]')) {
+          const out = await api('POST', proUrl('pro'), { key: f.elements.key.value.trim() });
+          store.set('hu_pro', out.proKey);
+          sheet = out.sheet;
+          toast('Pro is on. New sheets from this browser get it too.');
+        } else {
+          const el = f.elements;
+          const out = await api('PUT', proUrl('settings'), { reminders: el.reminders.checked, notifySignups: el.notifySignups.checked, organizerEmail: el.organizerEmail.value.trim(), tz: TZ });
+          sheet = out.sheet;
+          toast('Saved');
+        }
+        renderPro();
+      } catch (x) { if (err) err.textContent = x.message; }
+      btn.disabled = false;
+    });
+    pro.addEventListener('change', async (e) => {
+      try {
+        if (e.target.matches('[data-logo]')) {
+          const file = e.target.files[0];
+          if (!file) return;
+          toast('Uploading…');
+          const out = await api('PUT', proUrl('logo'), { image: await shrink(file) });
+          sheet = out.sheet; renderPro(); toast('Logo saved');
+        }
+        if (e.target.matches('[data-accent]')) {
+          const out = await api('PUT', proUrl('settings'), { accent: e.target.value });
+          sheet = out.sheet; applyAccent(sheet.savedAccent); toast('Colour saved');
+        }
+      } catch (x) { toast(x.message); renderPro(); }
+    });
+    pro.addEventListener('click', async (e) => {
+      try {
+        if (e.target.closest('[data-logo-rm]')) { sheet = (await api('DELETE', proUrl('logo'))).sheet; renderPro(); toast('Logo removed'); }
+        if (e.target.closest('[data-accent-reset]')) { sheet = (await api('PUT', proUrl('settings'), { accent: '' })).sheet; applyAccent(''); renderPro(); toast('Colour reset'); }
+        if (e.target.closest('[data-pro-off]') && confirm('Remove Pro from this sheet? Your key keeps working on your other sheets.')) {
+          sheet = (await api('DELETE', proUrl('pro'))).sheet; applyAccent(''); renderPro(); toast('Pro removed from this sheet');
+        }
+      } catch (x) { toast(x.message); }
+    });
+    renderPro();
+
     editor($('#editor'), sheet, {
       submitLabel: 'Save changes',
       async onSubmit(payload) {
         sheet = await api('PUT', `/api/sheets/${sheet.id}?k=${encodeURIComponent(key)}`, payload);
         saveMine({ id: sheet.id, key, title: sheet.title, at: Date.now() });
         renderRoster();
+        renderPro();
         toast('Saved');
       },
     });
@@ -221,16 +333,26 @@
     const dlg = $('#claim-dlg');
     const form = $('#claim-form');
     let current = null;
+    const fromMail = location.hash.match(/^#r=(\d+)\.([A-Za-z0-9]{16})$/);
+    if (fromMail) {
+      const all = myClaims(); all[fromMail[1]] = { sheet: sheet.id, key: fromMail[2] }; store.set('hu_claims', all);
+      history.replaceState(null, '', location.pathname);
+      setTimeout(() => { $(`[data-claim="${fromMail[1]}"]`)?.scrollIntoView({ block: 'center' }); toast('Tap "remove" next to your name to cancel.'); }, 50);
+    }
+    const remindBox = $('[data-remind]', form);
+    const syncRemind = () => { if (remindBox) remindBox.hidden = !looksEmail(form.elements.contact.value); };
+    form.elements.contact.addEventListener('input', syncRemind);
 
     function ics(slot) {
-      if (!sheet.date) return '';
-      const d = sheet.date.replace(/-/g, '');
-      const next = new Date(sheet.date + 'T00:00:00Z'); next.setUTCDate(next.getUTCDate() + 1);
+      const day = slot.date || sheet.date;
+      if (!day) return '';
+      const d = day.replace(/-/g, '');
+      const next = new Date(day + 'T00:00:00Z'); next.setUTCDate(next.getUTCDate() + 1);
       const d2 = next.toISOString().slice(0, 10).replace(/-/g, '');
       const t = (s) => String(s).replace(/[\\,;]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
       const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Signupsy//EN', 'BEGIN:VEVENT', `UID:${sheet.id}-${slot.id}@signupsy`,
         `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${d2}`,
-        `SUMMARY:${t(sheet.title + ': ' + slot.label)}`, `LOCATION:${t(sheet.location || '')}`, `DESCRIPTION:${t((sheet.time ? sheet.time + '\n' : '') + location.href)}`,
+        `SUMMARY:${t(sheet.title + ': ' + slot.label)}`, `LOCATION:${t(sheet.location || '')}`, `DESCRIPTION:${t((sheet.time && !slot.date ? sheet.time + '\n' : '') + location.href)}`,
         'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
       return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(body);
     }
@@ -265,6 +387,7 @@
         form.elements.contact.value = store.get('hu_contact', '');
         form.elements.note.value = '';
         $('.err', form).textContent = '';
+        syncRemind();
         dlg.showModal();
         (form.elements.name.value ? form.elements.note : form.elements.name).focus();
       }
@@ -286,7 +409,7 @@
       const btn = $('[type=submit]', form);
       btn.disabled = true;
       try {
-        const out = await api('POST', `/api/sheets/${sheet.id}/claims`, { slotId: current.id, name: f.name.value, contact: f.contact.value, note: f.note.value, website: f.website.value });
+        const out = await api('POST', `/api/sheets/${sheet.id}/claims`, { slotId: current.id, name: f.name.value, contact: f.contact.value, note: f.note.value, remind: !!(f.remind && f.remind.checked && remindBox && !remindBox.hidden), website: f.website.value });
         store.set('hu_name', f.name.value.trim());
         if (f.contact.value.trim()) store.set('hu_contact', f.contact.value.trim());
         const all = myClaims(); all[out.claimId] = { sheet: sheet.id, key: out.editKey }; store.set('hu_claims', all);
@@ -297,7 +420,7 @@
         const done = document.createElement('div');
         done.className = 'card done';
         done.innerHTML = `<strong>You're down for ${esc(current.label)}.</strong>
-          <p class="small">Changed your mind? Tap "remove" next to your name, on this phone.</p>
+          <p class="small">${out.remind ? 'We will email you a reminder the day before. ' : ''}Changed your mind? Tap "remove" next to your name, on this phone${out.remind ? ', or use the link in the reminder' : ''}.</p>
           <p class="row">${cal ? `<a class="btn btn-small btn-ghost" download="${esc(sheet.title)}.ics" href="${cal}">Add to calendar</a>` : ''}
           <a class="btn btn-small" href="/?from=${esc(sheet.id)}">Make a sheet for your own event</a></p>`;
         $('.done')?.remove();

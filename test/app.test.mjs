@@ -7,9 +7,9 @@ import { TEMPLATES } from '../src/templates.mjs';
 
 const NOW = new Date('2026-12-12T10:00:00Z');
 
-async function withServer(fn) {
+async function withServer(fn, opts = {}) {
   const db = openDb(':memory:');
-  const srv = makeServer({ db, base: 'http://localhost' });
+  const srv = makeServer({ db, base: 'http://localhost', ...opts });
   await new Promise((r) => srv.listen(0, r));
   const base = `http://127.0.0.1:${srv.address().port}`;
   const call = async (method, path, body, headers = {}) => {
@@ -18,7 +18,7 @@ async function withServer(fn) {
     let json; try { json = JSON.parse(text); } catch { json = null; }
     return { status: res.status, json, text, headers: res.headers };
   };
-  try { await fn(call); } finally { srv.close(); db.close(); }
+  try { await fn(call, db); } finally { srv.close(); db.close(); }
 }
 
 const SHEET = { title: 'Potluck <script>', date: '2026-12-20', slots: [{ label: 'Dessert', capacity: 1 }, { label: 'Sides', capacity: 2 }] };
@@ -142,10 +142,182 @@ test('pages: home, templates, sitemap, robots', async () => {
       assert.ok(t.desc.length <= 155, `desc too long: ${t.slug}`);
     }
     const sm = await call('GET', '/sitemap.xml');
-    assert.equal((sm.text.match(/<loc>/g) || []).length, TEMPLATES.length + 2);
+    assert.equal((sm.text.match(/<loc>/g) || []).length, TEMPLATES.length + 3);
+    assert.equal((await call('GET', '/pro')).status, 200);
     assert.ok((await call('GET', '/robots.txt')).text.includes('Disallow: /s/'));
     const n = await call('GET', '/new?q=' + encodeURIComponent('Soccer snacks every Saturday for 10 weeks'));
     assert.equal(n.status, 200);
     assert.ok(n.text.includes('Snacks · Sat'));
   });
+});
+
+// ---------- Pro ----------
+import { makeCompKey } from '../src/pro.mjs';
+import { tzOffset, localToUtc, reminderAt, queueDueReminders, sendQueued } from '../src/remind.mjs';
+import { sigv4SigningKey, makeMailer } from '../src/mail.mjs';
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const fakeMailer = () => {
+  const sent = [];
+  return { sent, enabled: true, provider: 'test', async send(m) { sent.push(m); return { ok: true }; } };
+};
+
+test('pro: comp key unlocks settings, logo and colour; free sheets cannot', async () => {
+  process.env.STATS_KEY = 'stats-test-key';
+  await withServer(async (call) => {
+    const { id, adminKey } = (await call('POST', '/api/sheets', SHEET)).json;
+    const k = `?k=${adminKey}`;
+    assert.equal((await call('PUT', `/api/sheets/${id}/settings${k}`, { accent: '#225588' })).status, 402, 'free sheet refuses Pro settings');
+    assert.equal((await call('POST', '/api/pro/keys?k=wrong', {})).status, 404);
+    const comp = (await call('POST', '/api/pro/keys?k=stats-test-key', { email: 'o@example.com' })).json;
+    assert.match(comp.key, /^SPRO-/);
+    assert.equal((await call('POST', `/api/sheets/${id}/pro?k=bad`, { key: comp.key })).status, 403);
+    assert.equal((await call('POST', `/api/sheets/${id}/pro${k}`, { key: 'not a key' })).status, 400);
+    const on = await call('POST', `/api/sheets/${id}/pro${k}`, { key: comp.key });
+    assert.equal(on.status, 200);
+    assert.equal(on.json.sheet.pro, true);
+
+    const light = await call('PUT', `/api/sheets/${id}/settings${k}`, { accent: '#ffee99' });
+    assert.equal(light.status, 400, 'too-light colour refused');
+    const set = await call('PUT', `/api/sheets/${id}/settings${k}`, { accent: '#225588', notifySignups: true, organizerEmail: 'o@example.com', tz: 'America/Chicago' });
+    assert.equal(set.status, 200);
+    assert.equal(set.json.sheet.savedAccent, '#225588');
+    assert.equal(set.json.sheet.tz, 'America/Chicago');
+    assert.equal((await call('PUT', `/api/sheets/${id}/settings${k}`, { notifySignups: true, organizerEmail: '' })).status, 400, 'alerts need an email');
+
+    const bad = await call('PUT', `/api/sheets/${id}/logo${k}`, { image: 'data:image/png;base64,' + Buffer.from('<svg>').toString('base64') });
+    assert.equal(bad.status, 415, 'non-image refused');
+    const big = await call('PUT', `/api/sheets/${id}/logo${k}`, { image: 'data:image/png;base64,' + Buffer.concat([PNG, Buffer.alloc(210 * 1024)]).toString('base64') });
+    assert.equal(big.status, 413);
+    const logo = await call('PUT', `/api/sheets/${id}/logo${k}`, { image: 'data:image/png;base64,' + PNG.toString('base64') });
+    assert.equal(logo.status, 200);
+    const img = await fetchRaw(call, logo.json.sheet.logo);
+    assert.equal(img.headers.get('content-type'), 'image/png');
+
+    const page = await call('GET', `/s/${id}`);
+    assert.ok(page.text.includes('--accent:#225588'), 'accent on public page');
+    assert.ok(page.text.includes('class="org-logo"'), 'logo on public page');
+    assert.ok(!page.text.includes(comp.key), 'key never on the public page');
+    const pub = (await call('GET', `/api/sheets/${id}`)).json;
+    assert.equal(pub.organizerEmail, undefined);
+    assert.equal(pub.proKeyHint, undefined);
+
+    // the remembered key carries to a new sheet; a made-up key does not
+    assert.equal((await call('POST', '/api/sheets', { ...SHEET, proKey: comp.key })).json.pro, true);
+    assert.equal((await call('POST', '/api/sheets', { ...SHEET, proKey: 'SPRO-madeupmadeupmadeup' })).json.pro, false);
+
+    const off = await call('DELETE', `/api/sheets/${id}/pro${k}`);
+    assert.equal(off.json.sheet.pro, false);
+    assert.ok(!(await call('GET', `/s/${id}`)).text.includes('--accent:#225588'), 'colour gone without Pro');
+    assert.equal((await call('GET', `/logo/${id}`)).status, 404, 'logo hidden without Pro');
+  });
+});
+
+async function fetchRaw(call, path) {
+  const r = await call('GET', path);
+  return r;
+}
+
+test('pro: Lemon Squeezy keys are checked against our store', async () => {
+  const reply = {
+    'good-key-1234567890': { valid: true, license_key: { status: 'active' }, meta: { store_id: 42, customer_email: 'a@b.co', variant_name: 'Monthly' } },
+    'other-store-12345678': { valid: true, license_key: { status: 'active' }, meta: { store_id: 7 } },
+    'expired-key-12345678': { valid: false, license_key: { status: 'expired' }, meta: { store_id: 42 } },
+  };
+  const fetchImpl = async (url, init) => {
+    const key = new URLSearchParams(init.body).get('license_key');
+    return new Response(JSON.stringify(reply[key] || { valid: false, error: 'license_key not found.' }), { status: reply[key] ? 200 : 404 });
+  };
+  await withServer(async (call, db) => {
+    const { id, adminKey } = (await call('POST', '/api/sheets', SHEET)).json;
+    const k = `?k=${adminKey}`;
+    assert.equal((await call('POST', `/api/sheets/${id}/pro${k}`, { key: 'other-store-12345678' })).status, 402);
+    const exp = await call('POST', `/api/sheets/${id}/pro${k}`, { key: 'expired-key-12345678' });
+    assert.equal(exp.status, 402);
+    assert.match(exp.json.error, /expired/);
+    assert.equal((await call('POST', `/api/sheets/${id}/pro${k}`, { key: 'unknown-key-12345678' })).status, 402);
+    const ok = await call('POST', `/api/sheets/${id}/pro${k}`, { key: 'good-key-1234567890' });
+    assert.equal(ok.status, 200);
+    assert.equal(db.getKey('good-key-1234567890').email, 'a@b.co');
+  }, { proOpts: { storeId: '42', fetchImpl } });
+  // without a store id, Lemon Squeezy keys are not accepted at all
+  await withServer(async (call) => {
+    const { id, adminKey } = (await call('POST', '/api/sheets', SHEET)).json;
+    assert.equal((await call('POST', `/api/sheets/${id}/pro?k=${adminKey}`, { key: 'good-key-1234567890' })).status, 503);
+  }, { proOpts: { storeId: '', fetchImpl } });
+});
+
+test('reminders: time zones, due window, opt-in, alerts', async () => {
+  // 09:00 in New York on Dec 19 is 14:00 UTC; in Sydney (summer, +11) it is 22:00 UTC the day before.
+  assert.equal(new Date(localToUtc('2026-12-19', 9, 'America/New_York')).toISOString(), '2026-12-19T14:00:00.000Z');
+  assert.equal(new Date(localToUtc('2026-12-19', 9, 'Australia/Sydney')).toISOString(), '2026-12-18T22:00:00.000Z');
+  assert.equal(new Date(localToUtc('2026-07-01', 9, 'America/Los_Angeles')).toISOString(), '2026-07-01T16:00:00.000Z');
+  assert.equal(tzOffset(Date.UTC(2026, 0, 1), 'UTC'), 0);
+  assert.equal(new Date(reminderAt('2026-12-20', 'America/New_York')).toISOString(), '2026-12-19T14:00:00.000Z');
+
+  const mailer = fakeMailer();
+  await withServer(async (call, db) => {
+    const comp = makeCompKey(db, {});
+    const { id, adminKey } = (await call('POST', '/api/sheets', { ...SHEET, date: '2026-12-20', tz: 'America/New_York', proKey: comp.key })).json;
+    await call('PUT', `/api/sheets/${id}/settings?k=${adminKey}`, { notifySignups: true, organizerEmail: 'org@example.com' });
+    const slots = (await call('GET', `/api/sheets/${id}`)).json.slots;
+    const a = await call('POST', `/api/sheets/${id}/claims`, { slotId: slots[0].id, name: 'Ana', contact: 'ana@example.com', remind: true });
+    assert.equal(a.json.remind, true);
+    const b = await call('POST', `/api/sheets/${id}/claims`, { slotId: slots[1].id, name: 'Ben', contact: '555-1234', remind: true });
+    assert.equal(b.json.remind, false, 'a phone number cannot get an email reminder');
+    await call('POST', `/api/sheets/${id}/claims`, { slotId: slots[1].id, name: 'Cy', contact: 'cy@example.com' });
+
+    // one organizer alert per sign-up
+    assert.equal(await sendQueued(db, mailer), 3);
+    assert.ok(mailer.sent.every((m) => m.to === 'org@example.com'));
+    assert.match(mailer.sent[0].subject, /Ana signed up: Dessert/);
+    assert.ok(mailer.sent[0].text.includes(`/e/${id}?k=${adminKey}`));
+
+    const at = Date.parse('2026-12-19T14:00:00Z');
+    assert.equal(queueDueReminders(db, 'https://signupsy.test', at - 60_000), 0, 'not before 9am the day before');
+    // only Ana asked for a reminder with an email address
+    assert.equal(queueDueReminders(db, 'https://signupsy.test', at + 60_000), 1);
+    assert.equal(queueDueReminders(db, 'https://signupsy.test', at + 40 * 3600_000), 0, 'not after the day is over');
+  }, { mailer });
+});
+
+test('reminders: a sign-up made before 9am the day before gets exactly one email', async () => {
+  const mailer = fakeMailer();
+  await withServer(async (call, db) => {
+    const comp = makeCompKey(db, {});
+    const future = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    const { id } = (await call('POST', '/api/sheets', { ...SHEET, date: '', tz: 'Europe/London', proKey: comp.key, slots: [{ label: 'Snacks', date: future }] })).json;
+    const slot = (await call('GET', `/api/sheets/${id}`)).json.slots[0];
+    assert.equal(slot.date, future);
+    const c = await call('POST', `/api/sheets/${id}/claims`, { slotId: slot.id, name: 'Dee', contact: 'dee@example.com', note: 'apples', remind: true });
+    const at = reminderAt(future, "Europe/London");
+    assert.equal(queueDueReminders(db, 'https://signupsy.test', at + 1000), 1);
+    assert.equal(queueDueReminders(db, 'https://signupsy.test', at + 2000), 0, 'never twice');
+    assert.equal(await sendQueued(db, mailer), 1);
+    const m = mailer.sent[0];
+    assert.equal(m.to, 'dee@example.com');
+    assert.match(m.subject, /^Reminder: Snacks · \w{3}, \w{3} \d+ \(Potluck <script>\)$/);
+    assert.ok(m.text.includes(`#r=${c.json.claimId}.${c.json.editKey}`), 'remove link in the email');
+    assert.ok(m.text.includes('Your note: apples'));
+    // someone who signs up after 9am the day before gets no reminder
+    const queued = [];
+    const fakeDb = { reminderCandidates: () => [{ claim_id: 9, name: 'Lu', contact: 'lu@x.co', note: '', edit_key: 'k', slot_label: 'Snacks', slot_detail: '', slot_date: future, sheet_id: id, title: 'T', event_date: '', event_time: '', location: '', organizer: '', organizer_email: '', tz: 'Europe/London', claimed_at: new Date(at + 3600_000).toISOString() }], queueEmail: (e) => queued.push(e) };
+    assert.equal(queueDueReminders(fakeDb, 'https://signupsy.test', at + 2 * 3600_000), 0);
+    assert.equal(queued.length, 0);
+  }, { mailer });
+});
+
+test('mail: SigV4 signing key matches the AWS documented example; log mode sends nothing', async () => {
+  assert.equal(sigv4SigningKey('wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY', '20120215', 'us-east-1', 'iam').toString('hex'),
+    'f4780e2d9f65fa895f9c67b32ce1baf0b0d8a43505a000a1a9e090d414db404d');
+  const m = makeMailer({});
+  assert.equal(m.provider, 'log');
+  assert.equal(m.enabled, false);
+  let called = null;
+  const ses = makeMailer({ AWS_ACCESS_KEY_ID: 'AKID', AWS_SECRET_ACCESS_KEY: 'secret', MAIL_FROM: 'Signupsy <r@x.co>' }, async (url, init) => { called = { url, init }; return new Response('{}', { status: 200 }); });
+  assert.equal(ses.provider, 'ses');
+  assert.deepEqual(await ses.send({ to: 'a@b.co', subject: 'Hi', text: 'Body', replyTo: 'o@x.co' }), { ok: true });
+  assert.equal(called.url, 'https://email.us-east-1.amazonaws.com/v2/email/outbound-emails');
+  assert.match(called.init.headers.authorization, /^AWS4-HMAC-SHA256 Credential=AKID\/\d{8}\/us-east-1\/ses\/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=[0-9a-f]{64}$/);
+  assert.deepEqual(JSON.parse(called.init.body).ReplyToAddresses, ['o@x.co']);
 });

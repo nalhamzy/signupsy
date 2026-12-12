@@ -27,3 +27,18 @@ services:
         generateValue: true
       - key: GSC_TOKEN
         sync: false
+      # ---- Pro (all optional; Pro stays off until these are set) ----
+      - key: LEMONSQUEEZY_STORE_ID      # only keys from this store are accepted
+        sync: false
+      - key: CHECKOUT_MONTHLY_URL       # Lemon Squeezy checkout link, $4.99/month (licence keys switched on)
+        sync: false
+      - key: CHECKOUT_YEARLY_URL        # $39/year
+        sync: false
+      - key: MAIL_FROM                  # e.g. Signupsy <reminders@idealailabs.com> (domain verified in SES)
+        sync: false
+      - key: AWS_ACCESS_KEY_ID          # IAM user with ses:SendEmail only
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_REGION
+        value: us-east-1
