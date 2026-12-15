@@ -44,14 +44,14 @@
     t._h = setTimeout(() => t.classList.remove('on'), 2200);
   }
 
-  async function copy(text) {
-    try { await navigator.clipboard.writeText(text); toast('Link copied'); }
+  async function copy(text, msg = 'Link copied') {
+    try { await navigator.clipboard.writeText(text); toast(msg); }
     catch { prompt('Copy this link:', text); }
   }
 
   $$('[data-copy]').forEach((b) => b.addEventListener('click', (e) => {
     e.preventDefault();
-    copy($(b.dataset.copy).value);
+    copy($(b.dataset.copy).value, b.dataset.copyMsg);
   }));
 
   // ---------- share bar ----------

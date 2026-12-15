@@ -145,6 +145,10 @@ function weeksOrDays(t) {
 
 // ---------- kinds ----------
 export const KINDS = {
+  cookie: {
+    words: /\b(cookie (exchange|swap|party)|cookie swap)\b/,
+    title: 'Cookie Exchange',
+  },
   potluck: {
     words: /\b(potluck|pot luck|friendsgiving|thanksgiving|dinner|bbq|barbecue|cookout|picnic|brunch|feast|party food|bring a dish|covered dish|block party|holiday party|christmas party|office party|eid|iftar|reunion)\b/,
     title: 'Potluck',
@@ -175,7 +179,7 @@ export const KINDS = {
   },
 };
 
-const ORDER = ['mealtrain', 'appointments', 'carpool', 'classroom', 'potluck', 'volunteer', 'snack'];
+const ORDER = ['cookie', 'mealtrain', 'appointments', 'carpool', 'classroom', 'potluck', 'volunteer', 'snack'];
 
 export function detectKind(text) {
   const t = text.toLowerCase();
@@ -195,6 +199,8 @@ function makeTitle(text, kind) {
   const t = text.toLowerCase();
   const occ = OCCASIONS.find((o) => t.includes(o));
   const base = KINDS[kind]?.title || 'Sign-Up Sheet';
+  if (kind === 'classroom' && /\bfield trip|chaperones?\b/.test(t)) return 'Field Trip Chaperones';
+  if (kind === 'classroom' && /\bteacher appreciation\b/.test(t)) return /\bweek\b/.test(t) ? 'Teacher Appreciation Week' : 'Teacher Appreciation Lunch';
   if (occ) {
     const o = cap(occ);
     if (kind === 'potluck' && (occ === 'friendsgiving' || occ === 'thanksgiving')) return `${o} Potluck`;
@@ -305,10 +311,44 @@ function classroomSlots(t) {
     slot('Help on the day', 3),
     slot('Clean up', 2),
   ];
-  if (/\bfield trip|chaperones?\b/.test(t)) return [slot('Chaperone', Number.isFinite(perShift(t)) ? perShift(t) : 4), slot('Driver', 3), slot('Packed snacks', 1)];
+  if (/\bfield trip|chaperones?\b/.test(t)) {
+    const m = t.match(new RegExp(`${NUM_RE}\\s*(?:parent\\s*)?chaperones?`));
+    const n = m ? num(m[1]) : perShift(t);
+    const out = [slot('Chaperone', Number.isFinite(n) ? n : 4, 'Stays with a small group all day')];
+    if (/\b(drive|drivers?|carpool|cars?)\b/.test(t)) out.push(slot('Driver', 3, 'Takes kids in their own car'));
+    else out.push(slot('Bus buddy', 2, 'Rides the bus, counts heads'));
+    out.push(slot('Packed snacks & water', 1), slot('First aid kit & sunscreen', 1), slot('Spare lunch for anyone who forgets', 1));
+    return out;
+  }
+  if (/\bteacher appreciation week\b/.test(t)) {
+    return [
+      slot('Monday · Breakfast or coffee for staff', 3),
+      slot('Tuesday · Flowers for the classroom', 2),
+      slot('Wednesday · Staff lunch: main dish', 3),
+      slot('Wednesday · Staff lunch: salad or side', 3),
+      slot('Wednesday · Staff lunch: dessert', 2),
+      slot('Wednesday · Set up & clean up the lunch', 2),
+      slot('Thursday · Snacks & drinks for the staff room', 3),
+      slot('Friday · Class thank-you card', 1, 'Collect notes or drawings from the kids'),
+      slot('Plates, cups & napkins', 1),
+    ];
+  }
   if (/\bteacher\b/.test(t) && /\b(appreciation|gift|lunch)\b/.test(t)) {
     return [slot('Main dish for staff lunch', 3), slot('Salad or side', 3), slot('Dessert', 2), slot('Drinks', 1), slot('Plates, cups & napkins', 1), slot('Thank-you card & flowers', 1)];
   }
+  return out;
+}
+
+// Cookie exchange: bakers split across cookie kinds so nobody brings the same thing.
+function cookieSlots(t) {
+  const n = headcount(t);
+  const bakers = Math.max(4, Math.min(40, Number.isFinite(n) ? n : 10));
+  const dz = t.match(new RegExp(`${NUM_RE}\\s*dozen`));
+  const detail = dz ? `${num(dz[1])} dozen each` : '';
+  const kinds = ['Drop cookies (chocolate chip, oatmeal)', 'Cut-out or decorated (sugar, gingerbread)', 'Bars & brownies', 'Shortbread & butter cookies', 'No-bake & candy (fudge, bark)'];
+  const out = kinds.map((k, i) => slot(k, Math.floor(bakers / kinds.length) + (i < bakers % kinds.length ? 1 : 0), detail));
+  if (/\b(gluten|nut|allerg|vegan|dairy)/.test(t)) out.push(slot('Allergy-friendly batch (nut-free or gluten-free)', 1, detail));
+  out.push(slot('Hot cocoa or coffee', 1), slot('Savory snack', 1, 'A break from sugar'), slot('Take-home boxes or tins', 1));
   return out;
 }
 
@@ -341,6 +381,7 @@ export function parseSentence(input, now = new Date()) {
 
   if (!slots) {
     switch (kind) {
+      case 'cookie': slots = cookieSlots(t); break;
       case 'potluck': slots = potluckSlots(t); break;
       case 'volunteer': slots = shiftSlots(t, range); break;
       case 'appointments': slots = appointmentSlots(t, range); break;

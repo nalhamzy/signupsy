@@ -1,4 +1,4 @@
-import { TEMPLATES } from './templates.mjs';
+import { TEMPLATES, templateBySlug } from './templates.mjs';
 import { prettyDate } from './parse.mjs';
 import { accentPalette } from './db.mjs';
 
@@ -48,7 +48,7 @@ ${head}
 <p class="foot-links">${TEMPLATES.map((t) => `<a href="/${t.slug}">${h(t.name)}</a>`).join('')}<a href="/pro">Pro</a><a href="/privacy">Privacy</a></p>
 </div></footer>
 ${data ? `<script id="data" type="application/json">${json(data)}</script>` : ''}
-<script src="/app.js?v=3" defer></script>
+<script src="/app.js?v=4" defer></script>
 </body>
 </html>`;
 }
@@ -227,10 +227,22 @@ export function templatePage({ t, draft, base }) {
     ${draft.slots.length > preview.length ? `<p class="muted small">+ ${draft.slots.length - preview.length} more</p>` : ''}
     <a class="btn" href="/new?q=${encodeURIComponent(t.example)}&t=${h(t.slug)}">Use this sheet</a>
   </div>
+  <p class="muted small">Or copy the line and change it to fit your event:</p>
+  <div class="copyrow"><input id="example-line" value="${h(t.example)}" readonly aria-label="Example line"><button class="btn btn-small btn-ghost" data-copy="#example-line" data-copy-msg="Line copied">Copy</button></div>
+  ${t.what ? `<h2>What to put on the sheet</h2>
+  <div class="roster"><table><thead><tr><th>Slot</th><th>Why</th></tr></thead><tbody>${t.what.map(([a, b]) => `<tr><td><strong>${h(a)}</strong></td><td>${h(b)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+  ${t.table ? `<h2>${h(t.table.caption)}</h2>
+  <div class="roster"><table><thead><tr>${t.table.head.map((x) => `<th>${h(x)}</th>`).join('')}</tr></thead><tbody>${t.table.rows.map((r) => `<tr>${r.map((x) => `<td>${h(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+  ${t.table.note ? `<p class="muted small">${h(t.table.note)}</p>` : ''}` : ''}
+  ${t.steps ? `<h2>How to make it</h2>
+  <ol class="steps-list">${t.steps.map((x) => `<li>${h(x)}</li>`).join('')}</ol>` : ''}
   <h2>Tips</h2>
   <ul class="ticks">${t.tips.map((x) => `<li>${h(x)}</li>`).join('')}</ul>
   <h2>Questions</h2>
   ${t.faq.map(([q, a]) => `<details class="faq"><summary>${h(q)}</summary><p>${h(a)}</p></details>`).join('')}
+  ${t.sources ? `<p class="muted small">Sources: ${t.sources.map(([label, url]) => `<a href="${h(url)}" rel="noopener">${h(label)}</a>`).join(' · ')}</p>` : ''}
+  ${t.related ? `<h2>Related sheets</h2>
+  <div class="grid">${t.related.map((slug) => templateBySlug.get(slug)).filter(Boolean).map((r) => `<a class="card tcard" href="/${r.slug}"><strong>${h(r.name)}</strong><span>${h(r.example)}</span></a>`).join('')}</div>` : ''}
 </section>
 <script type="application/ld+json">${json(ld)}</script>`;
   return layout({ title: t.title, desc: t.desc, canonical: `/${t.slug}`, body, page: 'template', base });

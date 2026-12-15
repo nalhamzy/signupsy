@@ -51,6 +51,28 @@ test('parser: every kind gives a usable sheet', () => {
   assert.ok(parseSentence('x'.repeat(5000), NOW).slots.length >= 1);
 });
 
+test('parser: cookie exchange, field trip, teacher appreciation', () => {
+  const c = parseSentence('Christmas cookie exchange Dec 19 for 10 people, 2 dozen each', NOW);
+  assert.equal(c.kind, 'cookie');
+  assert.equal(c.title, 'Christmas Cookie Exchange');
+  const kinds = c.slots.filter((x) => x.detail === '2 dozen each');
+  assert.equal(kinds.length, 5);
+  assert.equal(kinds.reduce((n, x) => n + x.capacity, 0), 10, 'bakers split across kinds');
+  assert.ok(parseSentence('Cookie swap, nut-free please', NOW).slots.some((x) => x.label.startsWith('Allergy-friendly')));
+
+  const f = parseSentence('Zoo field trip Mar 12, need 6 chaperones', NOW);
+  assert.equal(f.title, 'Field Trip Chaperones');
+  assert.deepEqual([f.slots[0].label, f.slots[0].capacity], ['Chaperone', 6]);
+  assert.ok(f.slots.some((x) => x.label === 'Bus buddy'));
+  assert.ok(parseSentence('Museum field trip May 2 by car, 4 chaperones', NOW).slots.some((x) => x.label === 'Driver'));
+
+  const w = parseSentence('Teacher appreciation week May 3 to 7', NOW);
+  assert.equal(w.title, 'Teacher Appreciation Week');
+  assert.ok(w.slots[0].label.startsWith('Monday'));
+  assert.ok(w.slots.some((x) => x.label.startsWith('Friday')));
+  assert.equal(parseSentence('Teacher appreciation staff lunch May 6', NOW).title, 'Teacher Appreciation Lunch');
+});
+
 test('parser: "3-4 people" is not read as a time', () => {
   const r = parseSentence('dinner for 3-4 people', NOW);
   assert.equal(r.kind, 'potluck');
@@ -140,6 +162,19 @@ test('pages: home, templates, sitemap, robots', async () => {
       assert.equal(r.status, 200, t.slug);
       assert.ok(t.title.length <= 60, `title too long: ${t.slug}`);
       assert.ok(t.desc.length <= 155, `desc too long: ${t.slug}`);
+    }
+    for (const t of TEMPLATES.filter((x) => x.related)) {
+      for (const r of t.related) assert.ok(TEMPLATES.some((x) => x.slug === r), `${t.slug} links to missing ${r}`);
+    }
+    for (const t of TEMPLATES.filter((x) => x.steps)) {
+      assert.ok(t.related.length >= 2, `${t.slug} needs 2+ related links`);
+      const inbound = TEMPLATES.filter((x) => x.related?.includes(t.slug)).length;
+      assert.ok(inbound >= 2, `${t.slug} needs links from 2+ pages`);
+      const r = await call('GET', `/${t.slug}`);
+      assert.ok(r.text.includes('What to put on the sheet') && r.text.includes('Related sheets'), t.slug);
+      assert.equal((r.text.match(/<h1>/g) || []).length, 1, t.slug);
+      assert.ok(r.text.includes(`<link rel="canonical" href="http://localhost/${t.slug}">`), t.slug);
+      assert.ok(!/\$\d|Pro\b/.test(t.intro.join(' ') + JSON.stringify(t.what) + t.tips.join(' ') + JSON.stringify(t.faq)), `${t.slug} must not sell Pro`);
     }
     const sm = await call('GET', '/sitemap.xml');
     assert.equal((sm.text.match(/<loc>/g) || []).length, TEMPLATES.length + 3);

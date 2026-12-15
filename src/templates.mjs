@@ -25,6 +25,7 @@ export const TEMPLATES = [
       ['Can I change the dishes after I share it?', 'Yes. Your private edit link lets you add, rename or remove slots at any time. Slots that already have people keep them.'],
       ['Is it really free?', 'Yes. Making and sharing sheets is free and there are no ads on your sheet.'],
     ],
+    related: ['cookie-exchange-sign-up-sheet', 'thanksgiving-potluck-sign-up-sheet'],
   },
   {
     slug: 'thanksgiving-potluck-sign-up-sheet',
@@ -46,6 +47,7 @@ export const TEMPLATES = [
       ['Can I add my own dishes?', 'Yes. Add as many slots as you like, up to 60, and set how many people can take each one.'],
       ['How do guests see who is bringing what?', 'Everyone with the link sees the live list, so nobody doubles up.'],
     ],
+    related: ['cookie-exchange-sign-up-sheet', 'potluck-sign-up-sheet'],
   },
   {
     slug: 'volunteer-sign-up-sheet',
@@ -129,6 +131,7 @@ export const TEMPLATES = [
       ['Can two families book the same time?', 'No. Each slot has one spot, and the sheet refuses a second sign-up.'],
       ['Does it work for office hours, tutoring or photo mini sessions?', 'Yes. Any list of time slots works the same way.'],
     ],
+    related: ['teacher-appreciation-week-sign-up-sheet', 'class-party-sign-up-sheet'],
   },
   {
     slug: 'class-party-sign-up-sheet',
@@ -148,6 +151,7 @@ export const TEMPLATES = [
     faq: [
       ['Can I use it for field trip chaperones?', 'Yes. Type "field trip chaperones" and you get chaperone and driver slots.'],
     ],
+    related: ['field-trip-chaperone-sign-up-sheet', 'teacher-appreciation-week-sign-up-sheet', 'parent-teacher-conference-sign-up'],
   },
   {
     slug: 'bake-sale-sign-up-sheet',
@@ -167,6 +171,7 @@ export const TEMPLATES = [
     faq: [
       ['Can I collect money on the sheet?', 'Not yet. The sheet is for who brings and who helps.'],
     ],
+    related: ['cookie-exchange-sign-up-sheet', 'volunteer-sign-up-sheet'],
   },
   {
     slug: 'carpool-sign-up-sheet',
@@ -186,6 +191,131 @@ export const TEMPLATES = [
     faq: [
       ['Is my phone number shown to everyone?', 'Only if you put it in the note. The separate contact field is only for the organizer.'],
     ],
+    related: ['field-trip-chaperone-sign-up-sheet', 'snack-sign-up-sheet'],
+  },
+  {
+    slug: 'field-trip-chaperone-sign-up-sheet',
+    name: 'Field trip chaperones',
+    h1: 'Field trip chaperone sign-up sheet',
+    title: 'Field Trip Chaperone Sign-Up Sheet: Free, No Login',
+    desc: 'Fill chaperone, bus buddy and snack spots for a class trip. Parents sign up from one link and their phone numbers stay private. Free, no ads.',
+    example: 'Zoo field trip Mar 12, need 6 chaperones',
+    intro: [
+      'Say where the class is going, the date and how many chaperones the school allows. You get the chaperone spots plus the small jobs that make the day run: a bus buddy, snacks and water, a first aid kit and a spare lunch.',
+      'Parents sign up from the class group link. When the chaperone spots are full the slot closes itself, so you never have to tell a seventh parent there is no room.',
+    ],
+    what: [
+      ['Chaperone', 'One spot per small group. Set the number to the ratio the school or venue gives you.'],
+      ['Bus buddy', 'Rides the bus and helps count heads. Trip by car? Write "by car" in your line and you get driver spots instead.'],
+      ['Packed snacks & water', 'One parent covers the whole class.'],
+      ['First aid kit & sunscreen', 'Delete it if the teacher already brings one.'],
+      ['Spare lunch', 'For the child who forgets theirs.'],
+    ],
+    steps: [
+      'Type the trip, the date and the number of chaperones, for example "Zoo field trip Mar 12, need 6 chaperones".',
+      'Check the spots. Put the meeting time, the place and the school\'s chaperone rules in the details, then create the sheet.',
+      'Share the link in the class chat. Parents pick a spot and type their name. Only you see the phone number or email they add.',
+      'Download the list as a spreadsheet for the school office before the trip.',
+    ],
+    tips: [
+      'Ask the office what chaperones need before the trip. Some schools require a volunteer background check. Put the rule in the details so only parents who can go sign up.',
+      'Ask chaperones to write their child\'s name in the note, so the teacher can plan the groups.',
+      'Close sign-ups from your edit page once the list goes to the school, so it cannot change after it is approved.',
+    ],
+    faq: [
+      ['Can parents see each other\'s phone numbers?', 'No. The contact field is shown only to you, on your private edit page and in the spreadsheet download.'],
+      ['What if a chaperone drops out?', 'They can remove their name from the same phone they signed up on, and the spot opens again. You can also remove anyone from your edit page.'],
+      ['Does it work for a trip by car?', 'Yes. Write "by car" in your line, for example "Museum field trip May 2 by car, 4 chaperones", and you get driver spots.'],
+    ],
+    related: ['class-party-sign-up-sheet', 'carpool-sign-up-sheet', 'teacher-appreciation-week-sign-up-sheet'],
+  },
+  {
+    slug: 'teacher-appreciation-week-sign-up-sheet',
+    name: 'Teacher appreciation week',
+    h1: 'Teacher appreciation week sign-up sheet',
+    title: 'Teacher Appreciation Week Sign-Up Sheet, Free',
+    desc: 'One sheet for the whole week: staff breakfast, flowers, a staff lunch, snacks and a class card. Parents claim a day from one link. Free, no ads.',
+    example: 'Teacher appreciation week May 3 to 7',
+    intro: [
+      'The PTA lists Teacher Appreciation Week 2027 as May 2 to 8, so the school days are Monday May 3 to Friday May 7. Type the week and get one sheet with a job for each day.',
+      'Families claim a day and a job from the link. The staff lunch needs the most hands, so Wednesday has spots for mains, sides, desserts and set-up.',
+    ],
+    what: [
+      ['Monday: breakfast or coffee', '3 spots: pastries, fruit, a coffee carafe.'],
+      ['Tuesday: flowers', '2 spots, for the classroom or the front desk.'],
+      ['Wednesday: staff lunch', 'Main dish (3), salad or side (3), dessert (2), set up and clean up (2).'],
+      ['Thursday: staff-room snacks', '3 spots for snacks and drinks that last the day.'],
+      ['Friday: class thank-you card', '1 parent collects notes or drawings from the kids.'],
+      ['Plates, cups & napkins', '1 spot, for the lunch.'],
+    ],
+    steps: [
+      'Type the week, for example "Teacher appreciation week May 3 to 7".',
+      'Change the days to fit your school. Put the number of staff to feed and any food rules in the details.',
+      'Share the link with class parents a few weeks ahead. Each family picks a job and types their name.',
+      'Check your edit page during the week and download the list as a spreadsheet if the office wants one.',
+    ],
+    tips: [
+      'Ask the office how many staff to feed, including aides, the front desk and the custodians, and set the lunch spots from that.',
+      'Ask about staff allergies and put them at the top of the details.',
+      'Planning a group gift? The sheet tracks who brings what. It does not collect money, so collect gift money another way.',
+    ],
+    faq: [
+      ['Can I make a sheet for just the staff lunch?', 'Yes. Type "Teacher appreciation staff lunch May 6" and you get mains, sides, desserts, drinks, plates and a card.'],
+      ['Can I collect money for a gift on the sheet?', 'No. The sheet is for who brings what and who helps.'],
+      ['Do parents need an account?', 'No. They open the link, pick a job and type their name.'],
+    ],
+    related: ['class-party-sign-up-sheet', 'parent-teacher-conference-sign-up', 'field-trip-chaperone-sign-up-sheet'],
+    sources: [['PTA: Teacher Appreciation Week', 'https://www.pta.org/home/events/PTA-Teacher-Appreciation-Week']],
+  },
+  {
+    slug: 'cookie-exchange-sign-up-sheet',
+    name: 'Cookie exchange',
+    h1: 'Cookie exchange sign-up sheet',
+    title: 'Cookie Exchange Sign-Up Sheet: No Duplicate Cookies',
+    desc: 'Bakers pick a kind of cookie, so you do not get six batches of chocolate chip. Set the dozens per baker and share one link. Free, no ads.',
+    example: 'Christmas cookie exchange Dec 19 for 10 people, 2 dozen each',
+    intro: [
+      'The worst cookie swap is the one where everyone brings chocolate chip. This sheet splits your bakers across five kinds of cookie, so the boxes people take home are mixed.',
+      'Each baker picks a kind and writes their recipe in the note. Everyone sees what is taken before they choose, and a kind closes when its spots are full.',
+    ],
+    what: [
+      ['Five kinds of cookie', 'Drop cookies, cut-out or decorated, bars and brownies, shortbread, no-bake and candy. Your bakers are split evenly across them.'],
+      ['Dozens per baker', 'Write "2 dozen each" in your line and it shows on every cookie spot.'],
+      ['Allergy-friendly batch', 'Write "nut-free" or "gluten-free" in your line to add one.'],
+      ['Hot cocoa or coffee', 'Something to drink while people swap.'],
+      ['Savory snack', 'A break from sugar.'],
+      ['Take-home boxes or tins', 'One person brings enough for everyone.'],
+    ],
+    table: {
+      caption: 'How many cookies each person takes home',
+      head: ['Bakers', 'Each bakes', 'Cookies on the table', 'Each takes home', 'From each batch'],
+      rows: [
+        ['6', '2 dozen', '144', '24', '4'],
+        ['10', '2 dozen', '240', '24', '2 or 3'],
+        ['13', '2 dozen', '312', '24', 'about 2'],
+        ['10', '3 dozen', '360', '36', '3 or 4'],
+        ['10', '4 dozen', '480', '48', 'about 5'],
+      ],
+      note: 'Everyone leaves with as many cookies as they baked. "From each batch" is that number split across all the bakers.',
+    },
+    steps: [
+      'Type the party, the date, the number of bakers and the dozens, for example "Christmas cookie exchange Dec 19 for 10 people, 2 dozen each".',
+      'Check the cookie kinds and spots. Rename a kind or change its spots if you like. Put the address and time in the details.',
+      'Share the link. Bakers pick a kind and write their recipe in the note.',
+      'On the day, set out the boxes and let people fill them from every plate.',
+    ],
+    tips: [
+      'King Arthur Baking suggests each baker brings two to four dozen, and capping a home swap at a baker\'s dozen (13) guests.',
+      'Ask bakers to note nuts, gluten or dairy in their note, and to put a small label on their plate.',
+      'Sturdy cookies travel best. Fragile decorated cookies need a flat box.',
+    ],
+    faq: [
+      ['How many cookies should each person bring?', 'Commonly two to four dozen, and each person leaves with the same number. With 10 bakers at 2 dozen each, everyone goes home with 24 cookies, 2 or 3 from each batch.'],
+      ['Can two people bring the same kind?', 'Only as many as there are spots on that kind. When the spots are taken it closes. You can change the spots from your edit page.'],
+      ['Does it work for an office cookie swap?', 'Yes. Share the link in your work chat or email. Nobody needs an account.'],
+    ],
+    related: ['potluck-sign-up-sheet', 'bake-sale-sign-up-sheet', 'thanksgiving-potluck-sign-up-sheet'],
+    sources: [['King Arthur Baking: How to host a cookie swap', 'https://www.kingarthurbaking.com/blog/2025/12/03/how-to-host-a-cookie-swap']],
   },
   {
     slug: 'sign-up-sheet-maker',
