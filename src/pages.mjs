@@ -1,6 +1,7 @@
 import { TEMPLATES, templateBySlug } from './templates.mjs';
 import { prettyDate } from './parse.mjs';
 import { accentPalette } from './db.mjs';
+import { GA_TAG } from './analytics.mjs';
 
 export const BRAND = 'Signupsy';
 export const h = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,7 +15,7 @@ function accentStyle(hex) {
   return p ? `<style>:root{--accent:${p.accent};--accent-ink:${p.ink};--accent-soft:${p.soft}}</style>` : '';
 }
 
-export function layout({ title, desc = '', canonical = '', body, page, noindex = false, data = null, base = '', ogImage = '/og.png', head = '' }) {
+export function layout({ title, desc = '', canonical = '', body, page, noindex = false, data = null, base = '', ogImage = '/og.png', head = '', analytics = false }) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -38,7 +39,7 @@ ${process.env.GSC_TOKEN && page === 'home' ? `<meta name="google-site-verificati
 <meta name="apple-mobile-web-app-title" content="${BRAND}">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="/app.css?v=3">
-${head}
+${analytics ? GA_TAG + '\n' : ''}${head}
 </head>
 <body data-page="${h(page)}">
 <header class="top"><div class="wrap top-in">${LOGO}<nav><a href="/#mine" class="nav-mine" hidden>My sheets</a><a href="/new" class="btn btn-small">New sheet</a></nav></div></header>
@@ -114,7 +115,7 @@ export function homePage({ base }) {
   return layout({
     title: `${BRAND}: Free Sign-Up Sheets From One Line, No Ads`,
     desc: 'Make a sign-up sheet for a potluck, volunteers, snacks or a meal train by typing one line. Share a link, people sign up from their phone. No ads, no accounts.',
-    canonical: '/', body, page: 'home', base,
+    canonical: '/', body, page: 'home', base, analytics: true,
   });
 }
 
@@ -126,7 +127,7 @@ export function newPage({ draft, q, from, base }) {
   <details class="redo"${q ? '' : ' open'}><summary>Start again from a different line</summary>${magicForm(q, !q)}</details>
   <form id="editor" class="editor" autocomplete="off"></form>
 </section>`;
-  return layout({ title: `New sign-up sheet · ${BRAND}`, body, page: 'new', noindex: true, data: { draft, from }, base });
+  return layout({ title: `New sign-up sheet · ${BRAND}`, body, page: 'new', noindex: true, data: { draft, from }, base, analytics: true });
 }
 
 export function sheetPage({ sheet, base }) {
@@ -245,7 +246,7 @@ export function templatePage({ t, draft, base }) {
   <div class="grid">${t.related.map((slug) => templateBySlug.get(slug)).filter(Boolean).map((r) => `<a class="card tcard" href="/${r.slug}"><strong>${h(r.name)}</strong><span>${h(r.example)}</span></a>`).join('')}</div>` : ''}
 </section>
 <script type="application/ld+json">${json(ld)}</script>`;
-  return layout({ title: t.title, desc: t.desc, canonical: `/${t.slug}`, body, page: 'template', base });
+  return layout({ title: t.title, desc: t.desc, canonical: `/${t.slug}`, body, page: 'template', base, analytics: true });
 }
 
 export function proPage({ base, checkout = {} }) {
@@ -295,7 +296,7 @@ export function proPage({ base, checkout = {} }) {
   <details class="faq"><summary>When do reminders go out?</summary><p>At 9am the day before, in your time zone. For a weekly rota or a meal train, each person is reminded the day before their own date.</p></details>
   <details class="faq"><summary>Does Pro remove the ${BRAND} name?</summary><p>No. Your logo and colour go on top, and a small "make your own sheet" note stays at the bottom. That note is how ${BRAND} stays free.</p></details>
 </section>`;
-  return layout({ title: `${BRAND} Pro: Reminder Emails and Your Own Logo`, desc: 'Sign-up sheets stay free. Pro adds reminder emails the day before, sign-up alerts and your own logo and colour, for $4.99 a month.', canonical: '/pro', body, page: 'pro', base });
+  return layout({ title: `${BRAND} Pro: Reminder Emails and Your Own Logo`, desc: 'Sign-up sheets stay free. Pro adds reminder emails the day before, sign-up alerts and your own logo and colour, for $4.99 a month.', canonical: '/pro', body, page: 'pro', base, analytics: true });
 }
 
 export function privacyPage({ base }) {
@@ -305,7 +306,10 @@ export function privacyPage({ base }) {
 <ul>
 <li>Names and notes are shown to anyone who has the sheet's link. Use a first name if you prefer.</li>
 <li>The optional phone or email is shown only to the organizer, on their private edit page and in their spreadsheet download.</li>
-<li>There are no accounts, no ads and no advertising trackers. We count page views and sign-ups without cookies to see what works.</li>
+<li>There are no accounts, no ads and no advertising trackers. On our own server we count page views and sign-ups, without cookies, to see what works.</li>
+<li>We also use Google Analytics on the public pages (the home page, the sheet maker, the ready-made sheet pages, Pro and this page) to count visits: which pages are viewed, the rough country and the type of device. We don't sell data. In the EU, UK and Switzerland it runs without analytics cookies. Outside those places Google Analytics may set its own cookies (named _ga) to tell a returning visitor from a new one. Advertising features and Google signals are off.</li>
+<li>Google Analytics is not on sheets or edit pages, and it never gets what you type: no sheet titles or details, names, notes, phone numbers or emails. The line you type to start a sheet is removed from the page address before anything is sent.</li>
+<li>Google describes its own use of this data in <a href="https://policies.google.com/technologies/partner-sites" rel="noopener">How Google uses information from sites that use its services</a> and its <a href="https://policies.google.com/privacy" rel="noopener">privacy policy</a>. To stop Google Analytics on every site, use Google's <a href="https://tools.google.com/dlpage/gaoptout" rel="noopener">opt-out browser add-on</a>, or block or clear cookies in your browser. ${BRAND} works the same either way.</li>
 <li>Your browser keeps your own edit links and sign-ups in local storage so you can find them again. Clearing site data removes them from the browser, not from the sheet.</li>
 <li>On Pro sheets, if you give an email and tick the reminder box, we email you one reminder the day before. If the organizer switches on sign-up alerts, they get an email with your name, note and contact when you sign up. We use your email for nothing else.</li>
 <li>Pro is bought through Lemon Squeezy, which handles the payment and sends you a Pro key. We never see your card.</li>
@@ -313,7 +317,7 @@ export function privacyPage({ base }) {
 </ul>
 <p>Contact: support@idealailabs.com</p>
 </section>`;
-  return layout({ title: `Privacy · ${BRAND}`, desc: `How ${BRAND} handles sign-up sheet data.`, canonical: '/privacy', body, page: 'static', base });
+  return layout({ title: `Privacy · ${BRAND}`, desc: `How ${BRAND} handles sign-up sheet data.`, canonical: '/privacy', body, page: 'static', base, analytics: true });
 }
 
 export function notFoundPage({ base, msg = 'That page or sheet does not exist.' }) {

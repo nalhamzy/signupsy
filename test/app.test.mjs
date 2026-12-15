@@ -378,3 +378,57 @@ test('installable: manifest, icons, service worker, offline page', async () => {
     assert.equal((await call('GET', '/apple-touch-icon.png')).status, 200);
   });
 });
+
+test('analytics: the studio GA tag is on public pages only, and nothing typed reaches Google', async () => {
+  const { GA_SRC, CSP } = await import('../src/analytics.mjs');
+  await withServer(async (call) => {
+    const tagged = ['/', '/new?q=Potluck%20for%20Jane%20Doe%20jane%40example.com', '/new', `/${TEMPLATES[0].slug}`, '/pro', '/privacy'];
+    for (const p of tagged) {
+      const r = await call('GET', p);
+      assert.equal(r.status, 200, p);
+      assert.equal(r.text.split(`<script async src="${GA_SRC}"></script>`).length, 2, `${p}: GA tag exactly once`);
+      assert.ok(r.text.includes('<script src="/ga.js?v=1"></script>'), p);
+      assert.ok(GA_SRC.endsWith('?id=G-LGG5NC67BR'));
+      const csp = r.headers.get('content-security-policy');
+      assert.match(csp, /script-src 'self' https:\/\/www\.googletagmanager\.com;/, p);
+      assert.ok(!/unsafe-inline[^;]*;?\s*$|script-src[^;]*unsafe-inline/.test(csp), `${p}: no inline scripts`);
+      assert.ok(!/adsbygoogle|googlesyndication|doubleclick/.test(r.text), p);
+      const ext = [...r.text.matchAll(/<script[^>]+src="(https?:[^"]*)"/g)].map((m) => m[1]);
+      assert.deepEqual(ext, [GA_SRC], `${p}: no other external script`);
+    }
+    const c = await call('POST', '/api/sheets', SHEET);
+    const { id, adminKey } = c.json;
+    for (const p of [`/s/${id}`, `/e/${id}?k=${adminKey}`, '/nope-not-a-page', `/api/sheets/${id}`]) {
+      const r = await call('GET', p);
+      assert.ok(!r.text.includes('googletagmanager') && !r.text.includes('ga.js') && !r.text.includes('G-LGG5NC67BR'), `${p}: no GA`);
+      if (/text\/html/.test(r.headers.get('content-type'))) assert.equal(r.headers.get('content-security-policy'), CSP, p);
+    }
+    const js = await call('GET', '/ga.js');
+    assert.equal(js.status, 200);
+    assert.match(js.headers.get('content-type'), /javascript/);
+    assert.ok(js.text.includes('gtag("config","G-LGG5NC67BR"'));
+    assert.ok(!/gtag\(\s*["']event/.test(js.text), 'no custom events');
+    const app = await call('GET', '/app.js?v=4');
+    assert.ok(!/gtag|dataLayer|google-analytics|googletagmanager/.test(app.text), 'the app itself never talks to GA');
+
+    // run ga.js against a /new URL carrying a typed line: Google is only ever given the cleaned address
+    const vm = await import('node:vm');
+    const ctx = { URL, URLSearchParams, Object, Date, location: { href: 'https://signupsy.test/new?q=Jane%20Doe%20jane%40example.com&t=potluck&utm_source=x#r=1.abc', origin: 'https://signupsy.test' }, document: { referrer: 'https://signupsy.test/new?q=Bob%27s%20party&k=secret' } };
+    ctx.window = ctx;
+    vm.runInNewContext(js.text, ctx);
+    const cmds = ctx.dataLayer.map((a) => [...a]);
+    const set = cmds.find((a) => a[0] === 'set')[1];
+    assert.equal(set.page_location, 'https://signupsy.test/new?t=potluck&utm_source=x');
+    assert.equal(set.page_referrer, 'https://signupsy.test/new');
+    const config = cmds.find((a) => a[0] === 'config');
+    assert.equal(config[1], 'G-LGG5NC67BR');
+    assert.equal(config[2].page_location, set.page_location);
+    assert.equal(config[2].allow_google_signals, false);
+    assert.ok(!JSON.stringify(cmds).includes('Jane') && !JSON.stringify(cmds).includes('secret'));
+    assert.equal(cmds.filter((a) => a[0] === 'consent').map((a) => a[2].ad_storage).join(), 'denied,denied');
+
+    const privacy = await call('GET', '/privacy');
+    assert.ok(privacy.text.includes('Google Analytics') && privacy.text.includes('https://tools.google.com/dlpage/gaoptout'));
+    assert.ok(privacy.text.includes('no advertising trackers') && privacy.text.includes('Google Analytics is not on sheets or edit pages'));
+  });
+});

@@ -10,6 +10,7 @@ import { draft } from './src/ai.mjs';
 import { parseSentence } from './src/parse.mjs';
 import { TEMPLATES, templateBySlug } from './src/templates.mjs';
 import * as P from './src/pages.mjs';
+import { CSP, CSP_GA, GA_SRC } from './src/analytics.mjs';
 import { makeMailer } from './src/mail.mjs';
 import { startMailWorker, signupNoticeEmail } from './src/remind.mjs';
 import { activateKey, makeCompKey, recheckKeys } from './src/pro.mjs';
@@ -39,6 +40,8 @@ export function makeServer({ db = openDb(DB_FILE), base = BASE, mailer = makeMai
   const send = (res, status, body, type = 'text/html; charset=utf-8', extra = {}) => {
     let out = body;
     const enc = {};
+    // only an HTML page that carries the Google Analytics tag may load gtag.js and talk to Google
+    const withGa = typeof body === 'string' && type.startsWith('text/html') && body.includes(GA_SRC);
     if (res.gzipOk && /text|json|svg|xml|javascript/.test(type) && out && out.length > 1024) {
       out = gzipSync(out);
       enc['content-encoding'] = 'gzip';
@@ -51,7 +54,7 @@ export function makeServer({ db = openDb(DB_FILE), base = BASE, mailer = makeMai
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',
       'x-frame-options': 'DENY',
-      'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      'content-security-policy': withGa ? CSP_GA : CSP,
       ...extra,
     });
     res.end(out);
