@@ -154,6 +154,15 @@ test('validation and limits', async () => {
   });
 });
 
+test('potluck page: the dish table is what the parser really makes', () => {
+  const t = TEMPLATES.find((x) => x.slug === 'potluck-sign-up-sheet');
+  for (const [n, ...want] of t.table.rows) {
+    const { slots } = parseSentence(`Potluck Saturday for ${n} people`);
+    const cap = (l) => String(slots.find((s) => s.label === l).capacity);
+    assert.deepEqual(want, ['Main dish', 'Side dish', 'Salad', 'Dessert'].map(cap), `${n} guests`);
+  }
+});
+
 test('pages: home, templates, sitemap, robots', async () => {
   await withServer(async (call) => {
     assert.equal((await call('GET', '/')).status, 200);

@@ -61,7 +61,7 @@ const INSTALL_TIP = `<div class="install-tip" data-install hidden>
 </div>`;
 
 const EXAMPLES = [
-  'Holiday potluck at my place Dec 20 for 16 people',
+  'Potluck at my place Saturday for 16 people',
   'Bake sale volunteers Saturday 9am to 1pm, 2 per shift',
   'Meal train for the Garcias, dinners for 2 weeks',
   'Soccer snacks every Saturday for 10 weeks',
@@ -71,7 +71,7 @@ const EXAMPLES = [
 function magicForm(value = '', autofocus = true) {
   return `<form class="magic" action="/new" method="get">
   <label for="q" class="sr">Describe what you are organizing</label>
-  <textarea id="q" name="q" rows="2" maxlength="500" placeholder="e.g. Holiday potluck at my place Dec 20 for 16 people" ${autofocus ? 'autofocus' : ''}>${h(value)}</textarea>
+  <textarea id="q" name="q" rows="2" maxlength="500" placeholder="e.g. Potluck at my place Saturday for 16 people" ${autofocus ? 'autofocus' : ''}>${h(value)}</textarea>
   <button class="btn btn-big" type="submit">Make my sheet</button>
 </form>`;
 }
