@@ -441,3 +441,26 @@ test('analytics: the studio GA tag is on public pages only, and nothing typed re
     assert.ok(privacy.text.includes('no advertising trackers') && privacy.text.includes('Google Analytics is not on sheets or edit pages'));
   });
 });
+
+test('a plain party gets a food list, never "Item 1, 2, 3"', () => {
+  const now = new Date('2026-12-18T12:00:00Z');
+  const cases = {
+    'Super Bowl party Feb 14 for 20 people': 'Super Bowl Party',
+    'Game day party on Sunday at my place': 'Game Day Party',
+    'Birthday party March 3 for 12 kids': 'Birthday Party',
+    'Baby shower Jan 23 for 15 guests': 'Baby Shower',
+    'Party at Jo\'s on Saturday': 'Party Sign-Up',
+  };
+  for (const [line, title] of Object.entries(cases)) {
+    const r = parseSentence(line, now);
+    assert.equal(r.kind, 'potluck', line);
+    assert.equal(r.title, title, line);
+    assert.ok(r.slots.length >= 6 && !r.slots.some((x) => /^Item \d/.test(x.label)), line);
+  }
+  const sb = parseSentence('Super Bowl party Feb 14 for 20 people', now);
+  assert.equal(sb.date, '2027-02-14');
+  assert.equal(sb.slots.find((x) => x.label === 'Side dish').capacity, 4);
+  // Unchanged: a season of game-day snacks is still a rotation, a class party is still a class party.
+  assert.equal(parseSentence('Game day snacks every Saturday for 8 weeks', now).kind, 'snack');
+  assert.equal(parseSentence('Valentine class party Feb 12', now).kind, 'classroom');
+});

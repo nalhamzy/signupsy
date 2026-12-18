@@ -181,10 +181,18 @@ export const KINDS = {
 
 const ORDER = ['cookie', 'mealtrain', 'appointments', 'carpool', 'classroom', 'potluck', 'volunteer', 'snack'];
 
+// One-off parties. Checked before "snack", which reads "game day" as a season rotation,
+// and again last, so any other party still gets a food list instead of "Item 1, 2, 3".
+const WATCH_PARTY = /\b(super ?bowl|(?:game day|watch|viewing) party|tailgate|tailgating)\b/;
+const ANY_PARTY = /\b(party|baby shower|bridal shower|housewarming|get[- ]together)\b/;
+
 export function detectKind(text) {
   const t = text.toLowerCase();
-  for (const k of ORDER) if (KINDS[k].words.test(t)) return k;
-  return 'list';
+  for (const k of ORDER) {
+    if (k === 'snack' && WATCH_PARTY.test(t)) return 'potluck';
+    if (KINDS[k].words.test(t)) return k;
+  }
+  return ANY_PARTY.test(t) ? 'potluck' : 'list';
 }
 
 const OCCASIONS = ['friendsgiving', 'thanksgiving', 'christmas', 'holiday', 'halloween', 'valentine', 'easter',
@@ -199,6 +207,12 @@ function makeTitle(text, kind) {
   const t = text.toLowerCase();
   const occ = OCCASIONS.find((o) => t.includes(o));
   const base = KINDS[kind]?.title || 'Sign-Up Sheet';
+  // "Birthday party" is not a "Birthday Potluck": name these what the host called them.
+  if (kind === 'potluck' && !KINDS.potluck.words.test(t)) {
+    if (/\bsuper ?bowl\b/.test(t)) return 'Super Bowl Party';
+    const named = t.match(/\b(game day party|watch party|viewing party|tailgate|baby shower|bridal shower|housewarming|birthday party|graduation party|pool party|retirement party|pizza party)\b/);
+    return named ? cap(named[1]) : 'Party Sign-Up';
+  }
   if (kind === 'classroom' && /\bfield trip|chaperones?\b/.test(t)) return 'Field Trip Chaperones';
   if (kind === 'classroom' && /\bteacher appreciation\b/.test(t)) return /\bweek\b/.test(t) ? 'Teacher Appreciation Week' : 'Teacher Appreciation Lunch';
   if (occ) {
