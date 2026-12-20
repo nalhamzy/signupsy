@@ -73,11 +73,6 @@ export function findDate(text, now = new Date()) {
   return '';
 }
 
-function weekdayIn(text) {
-  const m = text.toLowerCase().match(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?\b/);
-  return m ? DAYS.indexOf(m[1]) : -1;
-}
-
 // ---------- times ----------
 function toMins(h, m, ap, fallbackAp) {
   let hh = Number(h);
@@ -112,6 +107,14 @@ export function findTimeRange(text) {
   if (end <= start) end += 12 * 60;
   if (end - start > 16 * 60 || end - start < 15) return null;
   return { start, end };
+}
+
+// "at 2pm", "6:30pm", "by noon": one clock time, when there is no range.
+export function findStartTime(text) {
+  const t = text.toLowerCase().replace(/([ap])\.m\.?/g, '$1m');
+  const m = t.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 12 && Number(m[2] || 0) < 60) return prettyTime(toMins(m[1], m[2], m[3]));
+  return /\b(?:at|by) noon\b/.test(t) ? '12pm' : '';
 }
 
 // ---------- counts ----------
@@ -154,7 +157,7 @@ export const KINDS = {
     title: 'Potluck',
   },
   mealtrain: {
-    words: /\b(meal train|meals? for|new baby|newborn|surgery|recovering|recovery|bereave|funeral|sick|chemo|meal schedule|bring meals)\b/,
+    words: /\b(meal train|meals? for|(?:dinners|lunches) for (?=[a-z])|new baby|newborn|surgery|recovering|recovery|bereave|funeral|sick|chemo|meal schedule|bring meals)\b/,
     title: 'Meal Train',
   },
   volunteer: {
@@ -190,14 +193,18 @@ export function detectKind(text) {
   const t = text.toLowerCase();
   for (const k of ORDER) {
     if (k === 'snack' && WATCH_PARTY.test(t)) return 'potluck';
+    if (k === 'potluck' && MEALS_OVER_DAYS.test(t) && !/\b(potluck|pot luck|party|from now)\b/.test(t)) return 'mealtrain';
     if (KINDS[k].words.test(t)) return k;
   }
   return ANY_PARTY.test(t) ? 'potluck' : 'list';
 }
 
+// "Lunch and dinner for Grandma for 5 days" is a meal train, "dinner for 12" is a potluck.
+const MEALS_OVER_DAYS = new RegExp(`\\b(?:lunch|dinner|meal)s?\\b.*\\b(?:for|over)\\s+(?:a|${NUM_RE.slice(1, -1)})\\s+(?:days|weeks?)\\b`);
+
 const OCCASIONS = ['friendsgiving', 'thanksgiving', 'christmas', 'holiday', 'halloween', 'valentine', 'easter',
   'eid', 'iftar', 'birthday', 'graduation', 'baby shower', 'bridal shower', 'family reunion', 'book fair',
-  'bake sale', 'car wash', 'food drive', 'book club', 'fall festival', 'end of year', 'soccer', 'baseball',
+  'bake sale', 'car wash', 'food drive', 'book club', 'fall festival', 'end of year', 'soccer', 'little league', 'flag football', 'lacrosse', 'volleyball', 'baseball',
   'basketball', 'softball', 'football', 'hockey', 'swim', 'dance', 'scout', 'pta', 'youth group', 'church',
   'neighborhood', 'block', 'spring', 'summer', 'staff', 'office', 'team', 'class'];
 
@@ -215,6 +222,7 @@ function makeTitle(text, kind) {
   }
   if (kind === 'classroom' && /\bfield trip|chaperones?\b/.test(t)) return 'Field Trip Chaperones';
   if (kind === 'classroom' && /\bteacher appreciation\b/.test(t)) return /\bweek\b/.test(t) ? 'Teacher Appreciation Week' : 'Teacher Appreciation Lunch';
+  if (kind === 'snack' && /\bt-?ball\b/.test(t)) return 'T-Ball Snack Schedule';
   if (occ) {
     const o = cap(occ);
     if (kind === 'potluck' && (occ === 'friendsgiving' || occ === 'thanksgiving')) return `${o} Potluck`;
@@ -280,39 +288,156 @@ function appointmentSlots(t, range) {
   return out;
 }
 
-function datedSlots(t, now, startIso, kind) {
-  const span = weeksOrDays(t);
-  const weekday = weekdayIn(t);
-  const today = utcDay(now);
-  let start = startIso ? new Date(startIso + 'T00:00:00Z') : null;
-  const out = [];
-  if (kind === 'mealtrain') {
-    const days = span ? (span.unit === 'week' ? span.n * 7 : span.n) : 14;
-    if (!start) start = addDays(today, 1);
-    const everyOther = /\bevery other day\b/.test(t);
-    const meal = /\blunch/.test(t) ? 'Lunch' : 'Dinner';
-    for (let i = 0; i < Math.min(days, MAX_SLOTS * (everyOther ? 2 : 1)); i += everyOther ? 2 : 1) {
-      const day = isoDate(addDays(start, i));
-      out.push({ ...slot(`${meal} · ${prettyDate(day)}`, 1), date: day });
-    }
+// ---------- repeating dates (snack rota, carpool, meal train) ----------
+const MON = '(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\\.?';
+const MONTH_DAY = `(?:${MON}\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?)`;
+const WEEKDAY = '(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)';
+const dayIndex = (s) => DAYS.findIndex((d) => d.startsWith(s.toLowerCase().slice(0, 3)));
+const day = (iso) => new Date(iso + 'T00:00:00Z');
+
+// Every weekday named in the line. Short names ("Mon/Wed/Fri") count only with a capital, so "fun in the sun" is safe.
+function weekdaysIn(text) {
+  const out = new Set();
+  if (/\bweekdays?\b/i.test(text)) [1, 2, 3, 4, 5].forEach((d) => out.add(d));
+  if (/\bweekends?\b/i.test(text)) [6, 0].forEach((d) => out.add(d));
+  const name = `\\b(?:${WEEKDAY}(?:day)s?|(?:Sun|Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat)s?)\\b`;
+  const any = new RegExp(name, 'g');
+  const line = text.replace(/\b(sun|mon|tues|wednes|thurs|fri|satur)day(s?)\b/gi, (m, d, s) => d.toLowerCase() + 'day' + s);
+  const span = line.match(new RegExp(`(${name})\\s*(?:-|–|to|through|thru)\\s*(${name})`));
+  if (span) {
+    const to = dayIndex(span[2]);
+    for (let d = dayIndex(span[1]), n = 0; n < 7; d = (d + 1) % 7, n++) { out.add(d); if (d === to) break; }
+  }
+  for (const m of line.match(any) || []) out.add(dayIndex(m));
+  return out;
+}
+
+// "Mar 27", "Mar 27 and Apr 3", "Mar 27 to Apr 3" -> the dates, read forward from `from`.
+function datesIn(clause, from) {
+  const found = clause.match(new RegExp(MONTH_DAY, 'gi')) || [];
+  const isos = found.map((x) => findDate(x, from));
+  if (isos.length === 2 && new RegExp(`${MONTH_DAY}\\s*(?:-|–|to|through|thru)\\s*${MONTH_DAY}`, 'i').test(clause)) {
+    const out = [];
+    for (let d = day(isos[0]); isoDate(d) <= isos[1] && out.length < 100; d = addDays(d, 1)) out.push(isoDate(d));
     return out;
   }
-  // weekly rotation (snacks, carpool, etc.)
-  const weeks = span ? (span.unit === 'week' ? span.n : Math.ceil(span.n / 7)) : (/\bseason\b/.test(t) ? 10 : 8);
-  if (!start) {
-    const wd = weekday >= 0 ? weekday : 6;
-    let diff = (wd - today.getUTCDay() + 7) % 7;
-    if (diff === 0) diff = 7;
-    start = addDays(today, diff);
+  return isos;
+}
+
+// Start, end, weekdays, skipped dates and how many, from one line.
+function schedule(text, now, kind) {
+  const today = utcDay(now);
+  const skipRe = new RegExp(`\\b(?:skip(?:ping)?|except(?: for)?|not on|no (?:games?|practices?|snacks?|meals?|dinners?)(?: on)?|off)\\s+((?:${MONTH_DAY}(?:\\s*(?:,|and|&|-|–|to|through|thru)+\\s*(?:and\\s+)?)?)+)`, 'gi');
+  const skipText = [];
+  let line = text.replace(skipRe, (m, dates) => { skipText.push(dates); return ' '; });
+
+  // "March 6 to May 22", "Jan 11 to 24", "until May 22". Already under way? Keep this year and start from today.
+  let start = null, end = null;
+  const range = line.match(new RegExp(`(${MONTH_DAY})\\s*(?:-|–|to|until|till|through|thru)\\s*(${MONTH_DAY}|\\d{1,2}(?:st|nd|rd|th)?(?!\\s*(?:am|pm|:|\\d|/)))`, 'i'));
+  if (range) {
+    const to = /^\d{1,2}(?:st|nd|rd|th)?$/i.test(range[2]) ? `${range[1].match(/^[a-z]+/i)?.[0] || ''} ${range[2]}` : range[2];
+    start = day(findDate(range[1], now));
+    end = day(findDate(to, now) || isoDate(start));
+    if (end < start) start = today;
+    line = line.replace(range[0], ' ');
+  } else {
+    const until = line.match(new RegExp(`\\b(?:until|till|through|thru|ending|ends)\\s+(?:on\\s+)?(${MONTH_DAY})`, 'i'));
+    if (until) { end = day(findDate(until[1], now)); line = line.replace(until[0], ' '); }
+    const first = line.match(new RegExp(MONTH_DAY, 'i'));
+    if (first) start = day(findDate(first[0], now));
   }
-  const what = kind === 'carpool' ? 'Driver' : /\bgame\b/.test(t) ? 'Game snacks' : 'Snacks';
-  const perWeek = kind === 'carpool' && /\b(both ways|there and back|to and from)\b/.test(t) ? ['Drive there', 'Drive back'] : [what];
-  for (let i = 0; i < Math.min(weeks, MAX_SLOTS); i++) {
-    const day = isoDate(addDays(start, i * 7));
-    const d = prettyDate(day);
-    for (const p of perWeek) out.push({ ...slot(`${p} · ${d}`, 1), date: day });
+  // "every Saturday in March and April", "starting in March"
+  const months = !start && line.match(new RegExp(`\\b(in|during|for|starting|starts|from)\\s+(?:in\\s+|early\\s+)?(${MON})(?:\\s*(?:and|to|through|-|–)\\s*(${MON}))?(?![a-z]|\\s*\\d)`, 'i'));
+  if (months && MONTHS.some((m) => m.startsWith(months[2].toLowerCase().replace('.', '')))) {
+    const at = (s) => MONTHS.findIndex((m) => m.startsWith(s.toLowerCase().slice(0, 3)));
+    const [a, b] = [at(months[2]), at(months[3] || months[2])];
+    const year = today.getUTCFullYear() + (b < today.getUTCMonth() && b >= a ? 1 : 0);
+    start = new Date(Date.UTC(year, a, 1));
+    if (start < today) start = today;
+    if (months[3] || !/^start|^from/i.test(months[1])) end = new Date(Date.UTC(year + (b < a ? 1 : 0), b + 1, 0));
+  }
+
+  // A weekday right after "starting" is the first day, not the day of the week to repeat on.
+  const firstDay = line.match(new RegExp(`\\b(?:starting|starts|beginning|begins|from)\\s+(?:on\\s+)?(?:next\\s+|this\\s+)?(${WEEKDAY}(?:day)?)\\b(?!s|\\s*(?:-|–|to|through|thru)\\s*${WEEKDAY})`, 'i'));
+  const rest = firstDay ? line.replace(firstDay[0], ' ') : line;
+  let days = weekdaysIn(rest);
+  const t = line.toLowerCase();
+  if (kind === 'mealtrain') {
+    const times = t.match(new RegExp(`\\b(once|twice|${NUM_RE.slice(1, -1)})\\s*(?:times|days|nights|x)?\\s*(?:a|per|each)\\s*week`));
+    const n = times ? (times[1] === 'once' ? 1 : times[1] === 'twice' ? 2 : num(times[1])) : 0;
+    if (!days.size && n) days = new Set([[], [3], [2, 4], [1, 3, 5], [1, 2, 4, 5], [1, 2, 3, 4, 5]][n] || []);
+    // "Meals for Bob Monday for 5 days": one plain weekday is the start.
+    else if (days.size === 1 && !/\bevery\b|\beach\b|\b[a-z]+days\b/.test(t)) {
+      if (!start) start = day(findDate(rest, now));
+      days = new Set();
+    }
+  }
+  if (!start && firstDay) start = day(findDate(firstDay[0], now));
+
+  const span = weeksOrDays(t);
+  const long = t.match(new RegExp(`\\b(?:for|over)\\s+(?:a|one|${NUM_RE.slice(1, -1)})\\s+(week|month)s?\\b`));
+  let length = span ? span.n * (span.unit === 'week' ? 7 : 1) : 0;
+  if (!span && long) length = (long[1] === 'week' ? 7 : 30) * (num(long[0].match(/(?:for|over)\s+(\S+)/)[1]) || 1);
+  const many = t.match(new RegExp(`${NUM_RE}\\s*(?:-\\s*)?(?:home\\s+)?(?:games?|practices|dates|meals|dinners|lunches|saturdays|sundays)\\b`));
+  return { start, end, days, skip: new Set(skipText.flatMap((c) => datesIn(c, start || now))), length, many: many ? num(many[1]) : 0 };
+}
+
+function datedSlots(text, now, kind) {
+  const t = text.toLowerCase();
+  const today = utcDay(now);
+  const s = schedule(text, now, kind);
+  let { start, length } = s;
+  const { end, days } = s;
+  let per = 1;
+  const each = t.match(new RegExp(`${NUM_RE}\\s*(?:famil(?:y|ies)|parents?|people|volunteers?|drivers?|snacks?|kids|players)?\\s*(?:per|each|a|every)\\s*(?:game|practice|week|day|date|time|meal)\\b`));
+  if (kind !== 'mealtrain' && each && num(each[1]) <= 10) per = num(each[1]);
+
+  let labels;
+  if (kind === 'mealtrain') {
+    if (!start) start = addDays(today, 1);
+    if (!length) length = 14;
+    labels = [/\bbreakfasts?\b/.test(t) && 'Breakfast', /\blunch(es)?\b/.test(t) && 'Lunch', /\b(dinners?|suppers?)\b/.test(t) && 'Dinner'].filter(Boolean);
+    if (!labels.length) labels = ['Dinner'];
+  } else {
+    if (!days.size) days.add(start ? start.getUTCDay() : 6);
+    if (!start) start = addDays(today, 1);
+    // "12 families": one week each.
+    const group = kind === 'snack' && per === 1 && t.match(new RegExp(`${NUM_RE}\\s*(?:families|players|kids|children|parents)\\b(?!\\s*(?:per|each|a|every)\\b)`));
+    if (!length) length = 7 * (group && num(group[1]) >= 4 ? Math.min(26, num(group[1])) : /\bseason\b/.test(t) ? 10 : 8);
+    if (kind === 'carpool') labels = /\b(both ways|there and back|to and from)\b/.test(t) ? ['Drive there', 'Drive back'] : ['Driver'];
+    else if (/\bhalf ?time\b/.test(t) && /\b(after|post)[- ]?(the )?game\b/.test(t)) labels = ['Halftime snack', 'After-game snack'];
+    else labels = [/\bgames?\b/.test(t) && !s.many ? 'Game snacks' : 'Snacks', ...(/\b(drinks?|water|juice)\b/.test(t) ? ['Drinks'] : [])];
+  }
+
+  const everyOther = /\bevery other (day|night)\b/.test(t) ? 'day' : /\b(every other (week|sun|mon|tue|wed|thu|fri|sat)|biweekly|every two weeks)/.test(t) ? 'week' : '';
+  const out = [];
+  let last = end || (s.many ? addDays(start, 730) : null);
+  for (let i = 0, d = start, week = 0, seen = 0; i < 800 && out.length + labels.length <= MAX_SLOTS; i++, d = addDays(d, 1)) {
+    const iso = isoDate(d);
+    if (last && d > last) break;
+    if (s.many && seen >= s.many) break;
+    if (days.size && !days.has(d.getUTCDay())) continue;
+    // "for 10 weeks" counts from the first real date, not from the day the line was typed.
+    if (!last) last = addDays(d, length - 1);
+    if (everyOther === 'day' && Math.round((d - start) / 86400000) % 2) continue;
+    if (everyOther === 'week') { if (!week) week = d.getTime(); if (Math.floor((d.getTime() - week) / (7 * 86400000)) % 2) continue; }
+    if (s.skip.has(iso)) continue;
+    seen++;
+    for (const l of labels) out.push({ ...slot(`${l} · ${prettyDate(iso)}`, per), date: iso });
   }
   return out;
+}
+
+// "nut-free", "no peanuts or dairy": people forget to say it twice, so it goes in the details.
+function foodRules(t) {
+  const FOOD = '(?:tree nuts|nuts?|peanuts?|gluten|dairy|eggs?|shellfish|pork|beef|meat|soy|sesame)';
+  const no = new Set();
+  for (const m of t.matchAll(new RegExp(`\\b(${FOOD})[- ]free\\b`, 'g'))) no.add(m[1]);
+  for (const m of t.matchAll(new RegExp(`\\b(?:no|without|allergic to|allergy to)\\s+(${FOOD}(?:\\s*(?:,|and|or|&)\\s*(?:no\\s+)?${FOOD})*)\\b`, 'g'))) {
+    for (const f of m[1].match(new RegExp(FOOD, 'g'))) no.add(f);
+  }
+  const names = [...new Set([...no].map((f) => ({ nut: 'nuts', peanut: 'peanuts', egg: 'eggs' }[f] || f)))];
+  return names.length ? `Food rules: no ${names.join(', no ')}.` : '';
 }
 
 function classroomSlots(t) {
@@ -399,9 +524,9 @@ export function parseSentence(input, now = new Date()) {
       case 'potluck': slots = potluckSlots(t); break;
       case 'volunteer': slots = shiftSlots(t, range); break;
       case 'appointments': slots = appointmentSlots(t, range); break;
-      case 'mealtrain': slots = datedSlots(t, now, date, 'mealtrain'); break;
-      case 'snack': slots = datedSlots(t, now, /\bevery\b/.test(t) ? '' : date, 'snack'); break;
-      case 'carpool': slots = datedSlots(t, now, '', 'carpool'); break;
+      case 'mealtrain': slots = datedSlots(text, now, 'mealtrain'); break;
+      case 'snack': slots = datedSlots(text, now, 'snack'); break;
+      case 'carpool': slots = datedSlots(text, now, 'carpool'); break;
       case 'classroom': slots = classroomSlots(t); break;
       default:
         slots = range ? shiftSlots(t, range) : [slot('Item 1', 1), slot('Item 2', 1), slot('Item 3', 1)];
@@ -421,8 +546,9 @@ export function parseSentence(input, now = new Date()) {
     location = 'My place';
   }
 
-  const timeLine = range && ['potluck', 'classroom', 'list'].includes(kind) && !usedList
-    ? `${prettyTime(range.start)} – ${prettyTime(range.end)}` : '';
+  const timeLine = usedList || ['volunteer', 'appointments'].includes(kind) ? ''
+    : range ? (['potluck', 'classroom', 'list'].includes(kind) ? `${prettyTime(range.start)} – ${prettyTime(range.end)}` : '')
+      : findStartTime(text);
 
   return {
     kind,
@@ -430,7 +556,7 @@ export function parseSentence(input, now = new Date()) {
     date: ['snack', 'carpool', 'mealtrain'].includes(kind) && !usedList ? '' : date,
     time: timeLine,
     location,
-    description: '',
+    description: usedList || kind === 'cookie' ? '' : foodRules(t),
     slots: slots.slice(0, MAX_SLOTS),
   };
 }

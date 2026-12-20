@@ -49,7 +49,7 @@ ${analytics ? GA_TAG + '\n' : ''}${head}
 <p class="foot-links">${TEMPLATES.map((t) => `<a href="/${t.slug}">${h(t.name)}</a>`).join('')}<a href="/pro">Pro</a><a href="/privacy">Privacy</a></p>
 </div></footer>
 ${data ? `<script id="data" type="application/json">${json(data)}</script>` : ''}
-<script src="/app.js?v=4" defer></script>
+<script src="/app.js?v=5" defer></script>
 </body>
 </html>`;
 }

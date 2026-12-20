@@ -114,11 +114,27 @@
         <p class="err" role="alert"></p>
         <div class="sticky-submit"><button class="btn btn-big" type="submit">${submitLabel}</button></div>`;
     }
+    // "Snacks · Sat, Mar 6" renamed to "Snacks · Sun, Mar 7": the slot's own date (calendar file, reminders) follows.
+    function dateInLabel(label, near) {
+      const m = label.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})\b/i);
+      if (!m || !near) return near;
+      const month = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[1].toLowerCase()) / 3;
+      const at = Date.parse(near);
+      const best = [-1, 0, 1].map((y) => new Date(Date.UTC(Number(near.slice(0, 4)) + y, month, Number(m[2]))))
+        .filter((d) => d.getUTCMonth() === month).sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0];
+      return best ? best.toISOString().slice(0, 10) : near;
+    }
     function pull() {
       const f = form.elements;
       Object.assign(st, { title: f.title.value, date: f.date.value, time: f.time.value, location: f.location.value, description: f.description.value, organizer: f.organizer.value, closed: f.closed ? f.closed.checked : st.closed });
       $$('.erow', form).forEach((r, i) => {
-        st.slots[i].label = $('.e-label', r).value;
+        const label = $('.e-label', r).value;
+        const dated = st.slots[i].date || (st.slots[i].id ? '' : st.slots.find((s) => s.date)?.date || '');
+        if (label !== st.slots[i].label && dated) {
+          const date = dateInLabel(label, dated);
+          if (st.slots[i].date || /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2}\b/.test(label)) st.slots[i].date = date;
+        }
+        st.slots[i].label = label;
         st.slots[i].detail = $('.e-detail', r).value;
         st.slots[i].capacity = Math.max(1, Math.min(99, parseInt($('.e-cap input', r).value, 10) || 1));
       });

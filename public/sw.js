@@ -1,7 +1,7 @@
 // Signupsy service worker: makes the site installable and shows a friendly page offline.
 // Sheets are live data, so pages always come from the network; only the look (CSS, JS, icons) is cached.
-const CACHE = 'signupsy-v4';
-const SHELL = ['/offline.html', '/app.css?v=3', '/app.js?v=4', '/favicon.svg', '/icon-192.png'];
+const CACHE = 'signupsy-v5';
+const SHELL = ['/offline.html', '/app.css?v=3', '/app.js?v=5', '/favicon.svg', '/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

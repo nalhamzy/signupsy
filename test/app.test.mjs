@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { makeServer } from '../server.mjs';
 import { openDb } from '../src/db.mjs';
 import { parseSentence } from '../src/parse.mjs';
@@ -71,6 +72,67 @@ test('parser: cookie exchange, field trip, teacher appreciation', () => {
   assert.ok(w.slots[0].label.startsWith('Monday'));
   assert.ok(w.slots.some((x) => x.label.startsWith('Friday')));
   assert.equal(parseSentence('Teacher appreciation staff lunch May 6', NOW).title, 'Teacher Appreciation Lunch');
+});
+
+test('parser: season snack schedules start, stop and skip on the dates given', () => {
+  const now = new Date('2026-12-20T10:00:00Z');
+  const p = (s) => parseSentence(s, now);
+  const dates = (s) => p(s).slots.map((x) => x.date);
+  const ten = dates('Soccer snacks every Saturday for 10 weeks starting March 6');
+  assert.deepEqual([ten.length, ten[0], ten.at(-1)], [10, '2027-03-06', '2027-05-08']);
+  const range = dates('Baseball snack schedule Saturdays March 6 to May 22');
+  assert.deepEqual([range.length, range.at(-1)], [12, '2027-05-22']);
+  assert.ok(!dates('Soccer snacks every Saturday for 10 weeks starting March 6, skip March 27').includes('2027-03-27'));
+  assert.deepEqual(dates('Softball snacks Tuesdays and Thursdays for 2 weeks starting March 9'), ['2027-03-09', '2027-03-11', '2027-03-16', '2027-03-18']);
+  const games = p('T-ball snacks on Saturdays for 8 games starting April 3');
+  assert.deepEqual([games.title, games.slots.length], ['T-Ball Snack Schedule', 8]);
+  assert.equal(p('Softball snacks every Saturday').title, 'Softball Snack Schedule');
+  assert.equal(p('Basketball snacks every Sunday').title, 'Basketball Snack Schedule');
+  assert.deepEqual(p('Soccer snacks and drinks Saturdays for 2 weeks starting March 6').slots.map((x) => x.label),
+    ['Snacks · Sat, Mar 6', 'Drinks · Sat, Mar 6', 'Snacks · Sat, Mar 13', 'Drinks · Sat, Mar 13']);
+  assert.deepEqual(p('Soccer halftime and after-game snacks Saturdays for 1 week').slots.map((x) => x.label.split(' · ')[0]), ['Halftime snack', 'After-game snack']);
+  const two = p('Team snacks on Saturdays in March, 2 families per game, no nuts');
+  assert.ok(two.slots.length === 4 && two.slots.every((x) => x.capacity === 2));
+  assert.equal(two.description, 'Food rules: no nuts.');
+  // typed in the middle of the season: start from today, not next year
+  assert.equal(parseSentence('Baseball snacks every Saturday March 6 to May 22', new Date('2027-04-01T10:00:00Z')).slots[0].date, '2027-04-03');
+});
+
+test('parser: meal trains on set days', () => {
+  const now = new Date('2026-12-20T10:00:00Z');
+  const p = (s) => parseSentence(s, now);
+  const r = p('Meals for the Lee family every Monday, Wednesday and Friday for 3 weeks starting Jan 11');
+  assert.equal(r.title, 'Meal Train for the Lee family');
+  assert.deepEqual([r.slots.length, r.slots[1].date, r.slots.at(-1).date], [9, '2027-01-13', '2027-01-29']);
+  const w = p('Meal train for Tom, weekdays only, for 2 weeks starting January 4, no nuts or dairy, drop off by 5:30pm');
+  assert.deepEqual([w.slots.length, w.time, w.description], [10, '5:30pm', 'Food rules: no nuts, no dairy.']);
+  assert.equal(p('Meal train Jan 11 to 24 for the Patel family').slots.length, 14);
+  assert.equal(p('Meal train for Ana starting Monday for 10 days').slots.length, 10);
+  assert.equal(p('Dinners for the Smiths 3 times a week for 2 weeks starting Jan 4').slots.length, 6);
+  const both = p('Lunch and dinner for Grandma for 5 days starting Jan 6');
+  assert.deepEqual([both.kind, both.slots.length, both.slots[1].label], ['mealtrain', 10, 'Dinner · Wed, Jan 6']);
+  for (const s of ['dinner for 12 friends Saturday at 6pm', 'Family dinner potluck for 2 weeks from now']) assert.equal(p(s).kind, 'potluck', s);
+});
+
+test('snack and meal train pages: the slot counts are what the parser really makes', () => {
+  for (const slug of ['snack-sign-up-sheet', 'meal-train-sign-up']) {
+    const t = TEMPLATES.find((x) => x.slug === slug);
+    for (const [line, n] of t.table.rows) {
+      const r = parseSentence(line, new Date('2026-12-20T10:00:00Z'));
+      assert.equal(String(r.slots.length), n, line);
+      assert.equal(r.kind, slug.startsWith('snack') ? 'snack' : 'mealtrain', line);
+    }
+  }
+});
+
+test('editor: a renamed dated slot moves its own date', async () => {
+  const js = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const src = js.match(/function dateInLabel[\s\S]*?\r?\n    }\r?\n/)[0];
+  const dateInLabel = new Function(`${src}; return dateInLabel;`)();
+  assert.equal(dateInLabel('Snacks · Sun, Mar 7', '2027-03-06'), '2027-03-07');
+  assert.equal(dateInLabel('Dinner · Fri, Jan 1', '2026-12-31'), '2027-01-01');
+  assert.equal(dateInLabel('Snacks and drinks', '2027-03-06'), '2027-03-06');
+  assert.equal(dateInLabel('Snacks · Feb 30', '2027-03-06'), '2027-03-06');
 });
 
 test('parser: "3-4 people" is not read as a time', () => {
@@ -300,9 +362,11 @@ test('reminders: time zones, due window, opt-in, alerts', async () => {
   assert.equal(new Date(reminderAt('2026-12-20', 'America/New_York')).toISOString(), '2026-12-19T14:00:00.000Z');
 
   const mailer = fakeMailer();
+  // a date in the future, so the sign-ups below are always made before the reminder is due
+  const eventDay = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
   await withServer(async (call, db) => {
     const comp = makeCompKey(db, {});
-    const { id, adminKey } = (await call('POST', '/api/sheets', { ...SHEET, date: '2026-12-20', tz: 'America/New_York', proKey: comp.key })).json;
+    const { id, adminKey } = (await call('POST', '/api/sheets', { ...SHEET, date: eventDay, tz: 'America/New_York', proKey: comp.key })).json;
     await call('PUT', `/api/sheets/${id}/settings?k=${adminKey}`, { notifySignups: true, organizerEmail: 'org@example.com' });
     const slots = (await call('GET', `/api/sheets/${id}`)).json.slots;
     const a = await call('POST', `/api/sheets/${id}/claims`, { slotId: slots[0].id, name: 'Ana', contact: 'ana@example.com', remind: true });
@@ -317,7 +381,7 @@ test('reminders: time zones, due window, opt-in, alerts', async () => {
     assert.match(mailer.sent[0].subject, /Ana signed up: Dessert/);
     assert.ok(mailer.sent[0].text.includes(`/e/${id}?k=${adminKey}`));
 
-    const at = Date.parse('2026-12-19T14:00:00Z');
+    const at = reminderAt(eventDay, 'America/New_York');
     assert.equal(queueDueReminders(db, 'https://signupsy.test', at - 60_000), 0, 'not before 9am the day before');
     // only Ana asked for a reminder with an email address
     assert.equal(queueDueReminders(db, 'https://signupsy.test', at + 60_000), 1);
