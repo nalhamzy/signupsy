@@ -98,6 +98,28 @@ test('parser: season snack schedules start, stop and skip on the dates given', (
   assert.equal(parseSentence('Baseball snacks every Saturday March 6 to May 22', new Date('2027-04-01T10:00:00Z')).slots[0].date, '2027-04-03');
 });
 
+test('parser: a list of dates gives exactly those dates', () => {
+  const now = new Date('2026-12-20T10:00:00Z');
+  const p = (s) => parseSentence(s, now);
+  const dates = (s) => p(s).slots.map((x) => x.date);
+  const three = ['2027-01-09', '2027-01-16', '2027-01-23'];
+  assert.deepEqual(dates('Soccer snacks Jan 9, Jan 16, Jan 23'), three);
+  assert.deepEqual(dates('Soccer snacks Jan 9, Jan 16 and Jan 23'), three);
+  assert.deepEqual(dates('Soccer snacks on Jan 9, 16 and 23'), three);
+  assert.deepEqual(dates('Soccer snacks 1/9, 1/16, 1/23'), three);
+  // the list wins over a weekday or a length, and still skips and doubles up
+  assert.deepEqual(dates('Soccer snacks every Saturday Jan 9, Jan 16, Jan 23, Jan 30, skip Jan 16'), ['2027-01-09', '2027-01-23', '2027-01-30']);
+  const two = p('Soccer snacks and drinks Jan 9, Jan 16, 2 families per game');
+  assert.deepEqual([two.slots.length, two.slots.every((x) => x.capacity === 2)], [4, true]);
+  // dates out of order or across New Year come out in order
+  assert.deepEqual(dates('Hockey snacks Jan 2, Dec 27, Jan 9'), ['2026-12-27', '2027-01-02', '2027-01-09']);
+  // a meal train on set dates
+  assert.deepEqual(dates('Meal train for the Lee family Jan 5, Jan 7, Jan 12'), ['2027-01-05', '2027-01-07', '2027-01-12']);
+  // unchanged: one date still starts a rotation, a range is still a range
+  assert.equal(dates('Soccer snacks every Saturday starting Jan 9').length, 8);
+  assert.equal(dates('Baseball snack schedule Saturdays March 6 to May 22').length, 12);
+});
+
 test('parser: meal trains on set days', () => {
   const now = new Date('2026-12-20T10:00:00Z');
   const p = (s) => parseSentence(s, now);

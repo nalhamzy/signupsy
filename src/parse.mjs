@@ -324,12 +324,37 @@ function datesIn(clause, from) {
   return isos;
 }
 
+// "Jan 9, Jan 16, Jan 23", "Jan 9, 16 and 23", "1/9, 1/16": two or more dates in a list (not a range)
+// -> exactly those dates, sorted. A bare day borrows the month before it; "16 families" or "10am" is not a day.
+const BARE_DAY = '\\d{1,2}(?:st|nd|rd|th)?(?!\\s*(?:am\\b|pm\\b|:|/|\\d|-|–))(?!\\s+(?!and\\b|at\\b|from\\b|in\\b)[a-z])';
+const LIST_SEP = '\\s*(?:,|;|&|\\band\\b)\\s*(?:and\\s+)?';
+function dateList(line, now) {
+  const m = line.match(new RegExp(`\\b${MONTH_DAY}(?:${LIST_SEP}(?:\\b${MONTH_DAY}|${BARE_DAY}))+`, 'i'));
+  if (!m) return null;
+  const out = new Set();
+  let month = '';
+  for (const tok of m[0].match(new RegExp(`\\b${MONTH_DAY}|\\d{1,2}(?:st|nd|rd|th)?`, 'gi'))) {
+    const md = tok.match(/^(\d{1,2})\/\d/);
+    if (md) month = MONTHS[Number(md[1]) - 1] || month;
+    else if (/^[a-z]/i.test(tok)) month = tok.match(/^[a-z]+/i)[0];
+    const iso = findDate(/^\d{1,2}(?:st|nd|rd|th)?$/i.test(tok) ? `${month} ${tok}` : tok, now);
+    if (iso) out.add(iso);
+  }
+  return out.size >= 2 ? [...out].sort() : null;
+}
+
 // Start, end, weekdays, skipped dates and how many, from one line.
 function schedule(text, now, kind) {
   const today = utcDay(now);
   const skipRe = new RegExp(`\\b(?:skip(?:ping)?|except(?: for)?|not on|no (?:games?|practices?|snacks?|meals?|dinners?)(?: on)?|off)\\s+((?:${MONTH_DAY}(?:\\s*(?:,|and|&|-|–|to|through|thru)+\\s*(?:and\\s+)?)?)+)`, 'gi');
   const skipText = [];
   let line = text.replace(skipRe, (m, dates) => { skipText.push(dates); return ' '; });
+
+  const list = dateList(line, now);
+  if (list) {
+    const start = day(list[0]);
+    return { start, end: day(list.at(-1)), days: new Set(), skip: new Set(skipText.flatMap((c) => datesIn(c, start))), length: 0, many: 0, dates: list };
+  }
 
   // "March 6 to May 22", "Jan 11 to 24", "until May 22". Already under way? Keep this year and start from today.
   let start = null, end = null;
@@ -411,6 +436,13 @@ function datedSlots(text, now, kind) {
 
   const everyOther = /\bevery other (day|night)\b/.test(t) ? 'day' : /\b(every other (week|sun|mon|tue|wed|thu|fri|sat)|biweekly|every two weeks)/.test(t) ? 'week' : '';
   const out = [];
+  if (s.dates) {
+    for (const iso of s.dates) {
+      if (s.skip.has(iso) || out.length + labels.length > MAX_SLOTS) continue;
+      for (const l of labels) out.push({ ...slot(`${l} · ${prettyDate(iso)}`, per), date: iso });
+    }
+    return out;
+  }
   let last = end || (s.many ? addDays(start, 730) : null);
   for (let i = 0, d = start, week = 0, seen = 0; i < 800 && out.length + labels.length <= MAX_SLOTS; i++, d = addDays(d, 1)) {
     const iso = isoDate(d);
