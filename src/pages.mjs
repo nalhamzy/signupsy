@@ -114,7 +114,7 @@ export function homePage({ base }) {
 </section>`;
   return layout({
     title: `${BRAND}: Free Sign-Up Sheets From One Line, No Ads`,
-    desc: 'Make a sign-up sheet for a potluck, volunteers, snacks or a meal train by typing one line. Share a link, people sign up from their phone. No ads, no accounts.',
+    desc: 'Make a sign-up sheet for a potluck, volunteers, snacks or a meal train by typing one line. Share a link, people sign up on their phone. No ads or accounts.',
     canonical: '/', body, page: 'home', base, analytics: true,
   });
 }
